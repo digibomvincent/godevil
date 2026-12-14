@@ -1,0 +1,10 @@
+{
+  "office_worker": { "name": "上班族", "workplace": "office", "rooms": ["office", "meeting"], "shift": [9, 18], "wage": 320, "daily": 0, "weight": 6, "workLabel": "上班" },
+  "clerk": { "name": "店員", "workplace": "shop", "rooms": ["salesfloor", "storage"], "shift": [9, 19], "wage": 200, "daily": 0, "weight": 2, "workLabel": "顧店" },
+  "chef": { "name": "廚師", "workplace": "restaurant", "rooms": ["kitchen"], "shift": [10, 21], "wage": 240, "daily": 0, "weight": 2, "workLabel": "做菜" },
+  "doctor": { "name": "醫生", "workplace": "hospital", "rooms": ["emergency", "ward"], "shift": [8, 18], "wage": 520, "daily": 0, "weight": 1.2, "workLabel": "看診" },
+  "police": { "name": "警察", "workplace": "police", "rooms": ["office"], "shift": [8, 18], "wage": 300, "daily": 0, "weight": 1.2, "workLabel": "值勤" },
+  "freelancer": { "name": "自由業", "workplace": "home", "rooms": ["unit"], "shift": [10, 17], "wage": 220, "daily": 0, "weight": 1, "workLabel": "在家接案" },
+  "student": { "name": "學生", "workplace": "home", "rooms": ["unit"], "shift": [8, 15], "wage": 0, "daily": 40, "weight": 0, "workLabel": "上網課" },
+  "unemployed": { "name": "無業", "workplace": null, "rooms": [], "shift": [0, 0], "wage": 0, "daily": 30, "weight": 1, "workLabel": "" }
+}

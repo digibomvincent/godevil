@@ -1,5 +1,8 @@
-import type { BuildingType, Tile, World } from '../sim/world';
+import { hourOf } from '../sim/time';
+import type { Tile, World } from '../sim/world';
 import type { Camera } from './camera';
+import { mapPosition } from './positions';
+import { BUILDING_COLOR, JOB_COLOR, darkness, hash } from './style';
 
 const TILE_COLOR: Record<Tile, string> = {
   road: '#3b3f4a',
@@ -9,23 +12,34 @@ const TILE_COLOR: Record<Tile, string> = {
   empty: '#c9d6a3',
 };
 
-const BUILDING_COLOR: Record<BuildingType, string> = {
-  apartment: '#d98e5b',
-  office: '#6c8ebf',
-  shop: '#e3c55a',
-  restaurant: '#c8645a',
-  hospital: '#f2f2f2',
-  police: '#4a5a8a',
-  park: '#6fae5f',
-};
+export interface MapOptions {
+  /** Fraction of the next tick already elapsed, for smooth walking. */
+  alpha: number;
+  selectedId: string | null;
+  highlightBuildingId: string | null;
+}
+
+/** A resident drawn this frame, in screen pixels (for click hit-testing). */
+export interface ResidentMark {
+  id: string;
+  x: number;
+  y: number;
+  r: number;
+}
 
 /** Draw the top-down city. Reads the world snapshot only; never mutates it. */
-export function drawMap(ctx: CanvasRenderingContext2D, world: World, cam: Camera): void {
+export function drawMap(
+  ctx: CanvasRenderingContext2D,
+  world: World,
+  cam: Camera,
+  opts: MapOptions,
+): ResidentMark[] {
   const { map } = world;
   const s = cam.scale;
+  const full = { w: ctx.canvas.width, h: ctx.canvas.height };
 
   ctx.fillStyle = '#1e2027';
-  ctx.fillRect(0, 0, cam.viewW, cam.viewH);
+  ctx.fillRect(0, 0, full.w, full.h);
 
   // Only visit tiles on screen.
   const tl = cam.screenToWorld(0, 0);
@@ -48,12 +62,20 @@ export function drawMap(ctx: CanvasRenderingContext2D, world: World, cam: Camera
 
   drawLaneMarks(ctx, world, cam, x0, y0, x1, y1);
 
-  for (const b of Object.values(world.buildings)) {
+  const occupants = new Map<string, number>();
+  for (const r of Object.values(world.residents)) {
+    if (r.location.kind === 'building') {
+      occupants.set(r.location.buildingId, (occupants.get(r.location.buildingId) ?? 0) + 1);
+    }
+  }
+
+  const buildings = Object.values(world.buildings);
+  for (const b of buildings) {
     const { x, y, w, h } = b.footprint;
     const p = cam.worldToScreen(x, y);
     const bw = w * s;
     const bh = h * s;
-    if (p.x > cam.viewW || p.y > cam.viewH || p.x + bw < 0 || p.y + bh < 0) continue;
+    if (!onScreen(cam, p.x, p.y, bw, bh)) continue;
 
     if (b.type !== 'park') {
       // Taller buildings cast a longer shadow.
@@ -69,8 +91,31 @@ export function drawMap(ctx: CanvasRenderingContext2D, world: World, cam: Camera
     } else {
       drawTrees(ctx, world.seed, b.footprint, cam);
     }
+  }
 
-    // Door marker.
+  // Night falls over the city; lit windows and people stay readable on top.
+  const dark = darkness(hourOf(world.time));
+  if (dark > 0) {
+    ctx.fillStyle = `rgba(8,12,35,${dark})`;
+    ctx.fillRect(0, 0, full.w, full.h);
+    for (const b of buildings) {
+      if (b.type !== 'park') drawWindows(ctx, cam, b.id, b.footprint, occupants.get(b.id) ?? 0, b.floors.length, dark);
+    }
+  }
+
+  for (const b of buildings) {
+    const { x, y, w, h } = b.footprint;
+    const p = cam.worldToScreen(x, y);
+    const bw = w * s;
+    const bh = h * s;
+    if (!onScreen(cam, p.x, p.y, bw, bh)) continue;
+
+    if (b.id === opts.highlightBuildingId) {
+      ctx.strokeStyle = '#ffd84d';
+      ctx.lineWidth = Math.max(2, s * 0.15);
+      ctx.strokeRect(p.x - 2, p.y - 2, bw + 4, bh + 4);
+    }
+
     const d = cam.worldToScreen(b.entrance.x + 0.5, b.entrance.y + 0.5);
     ctx.fillStyle = '#ffe08a';
     ctx.beginPath();
@@ -78,19 +123,79 @@ export function drawMap(ctx: CanvasRenderingContext2D, world: World, cam: Camera
     ctx.fill();
 
     if (s >= 10) {
+      const n = occupants.get(b.id) ?? 0;
       const floors = b.type === 'park' ? '' : ` · ${b.floors.length}F`;
-      const label = `${b.name}${floors}`;
+      const label = `${b.name}${floors}${n > 0 ? ` · ${n}人` : ''}`;
       ctx.font = `${Math.round(Math.min(14, s * 0.7))}px system-ui, sans-serif`;
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
       const tx = p.x + bw / 2;
-      const ty = p.y + bh / 2 + (b.type === 'hospital' ? bh * 0.32 : 0);
+      const ty = p.y + (b.type === 'park' ? s * 0.6 : bh / 2 + (b.type === 'hospital' ? bh * 0.32 : 0));
       ctx.lineWidth = 3;
       ctx.lineJoin = 'round';
       ctx.strokeStyle = 'rgba(0,0,0,0.6)';
       ctx.strokeText(label, tx, ty);
       ctx.fillStyle = '#fff';
       ctx.fillText(label, tx, ty);
+    }
+  }
+
+  return drawResidents(ctx, world, cam, opts);
+}
+
+function drawResidents(ctx: CanvasRenderingContext2D, world: World, cam: Camera, opts: MapOptions): ResidentMark[] {
+  const marks: ResidentMark[] = [];
+  const radius = Math.max(2.5, cam.scale * 0.3);
+  let selected: ResidentMark | null = null;
+  for (const r of Object.values(world.residents)) {
+    const pos = mapPosition(world, r, opts.alpha);
+    if (!pos) continue;
+    const p = cam.worldToScreen(pos.x, pos.y);
+    if (p.x < -10 || p.y < -10 || p.x > cam.viewW + 10 || p.y > cam.viewH + 10) continue;
+    ctx.fillStyle = JOB_COLOR[r.jobId] ?? '#ccc';
+    ctx.strokeStyle = 'rgba(0,0,0,0.7)';
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.arc(p.x, p.y, radius, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+    const mark = { id: r.id, x: p.x, y: p.y, r: radius };
+    marks.push(mark);
+    if (r.id === opts.selectedId) selected = mark;
+  }
+  if (selected) {
+    ctx.strokeStyle = '#ffd84d';
+    ctx.lineWidth = 2.5;
+    ctx.beginPath();
+    ctx.arc(selected.x, selected.y, selected.r + 4, 0, Math.PI * 2);
+    ctx.stroke();
+  }
+  return marks;
+}
+
+function onScreen(cam: Camera, x: number, y: number, w: number, h: number): boolean {
+  return !(x > cam.viewW || y > cam.viewH || x + w < 0 || y + h < 0);
+}
+
+/** Warm window lights on the roof grid; more people inside → more lights on. */
+function drawWindows(
+  ctx: CanvasRenderingContext2D,
+  cam: Camera,
+  id: string,
+  f: { x: number; y: number; w: number; h: number },
+  people: number,
+  floors: number,
+  dark: number,
+): void {
+  if (people === 0) return;
+  const s = cam.scale;
+  const lit = Math.min(0.85, 0.1 + people / (floors * 1.5));
+  ctx.fillStyle = `rgba(255,212,128,${Math.min(1, dark * 1.6)})`;
+  for (let ty = 0; ty < f.h; ty++) {
+    for (let tx = 0; tx < f.w; tx++) {
+      if ((hash(id, tx, ty) % 1000) / 1000 > lit) continue;
+      const p = cam.worldToScreen(f.x + tx + 0.28, f.y + ty + 0.28);
+      ctx.fillRect(p.x, p.y, s * 0.44, s * 0.44);
     }
   }
 }
@@ -145,11 +250,13 @@ function drawTrees(
   f: { x: number; y: number; w: number; h: number },
   cam: Camera,
 ): void {
+  const g = cam.worldToScreen(f.x, f.y);
+  ctx.fillStyle = TILE_COLOR.park;
+  ctx.fillRect(g.x, g.y, f.w * cam.scale, f.h * cam.scale);
   ctx.fillStyle = '#3f7d3a';
   for (let y = f.y; y < f.y + f.h; y++) {
     for (let x = f.x; x < f.x + f.w; x++) {
-      const hash = Math.imul(x * 73856093 ^ y * 19349663 ^ seed, 2654435761) >>> 0;
-      if (hash % 3 !== 0) continue;
+      if (hash(seed, x, y) % 3 !== 0) continue;
       const p = cam.worldToScreen(x + 0.5, y + 0.5);
       ctx.beginPath();
       ctx.arc(p.x, p.y, cam.scale * 0.38, 0, Math.PI * 2);

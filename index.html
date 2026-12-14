@@ -5,19 +5,108 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>神魔之城</title>
     <style>
-      html, body { margin: 0; height: 100%; overflow: hidden; background: #1e2027; }
+      :root { --panel: rgba(22, 24, 31, 0.92); --line: rgba(255, 255, 255, 0.12); --ink: #e9eaee; --quiet: #a4a9b5; --accent: #ffd84d; }
+      html, body { margin: 0; height: 100%; overflow: hidden; background: #1e2027; color: var(--ink); font: 13px system-ui, -apple-system, "PingFang TC", "Noto Sans TC", sans-serif; }
+      button { font: inherit; color: inherit; cursor: pointer; }
       #view { display: block; width: 100vw; height: 100vh; cursor: grab; touch-action: none; }
       #view.dragging { cursor: grabbing; }
-      #hud {
-        position: fixed; left: 12px; bottom: 12px; padding: 6px 10px; border-radius: 6px;
-        background: rgba(0, 0, 0, 0.55); color: #eee; font: 13px system-ui, sans-serif;
-        pointer-events: none;
+
+      #topbar {
+        position: fixed; top: 10px; left: 50%; transform: translateX(-50%);
+        display: flex; align-items: center; gap: 12px; padding: 6px 8px 6px 14px;
+        background: var(--panel); border: 1px solid var(--line); border-radius: 10px;
+        box-shadow: 0 4px 16px rgba(0,0,0,0.3);
       }
+      #topbar, #clock { white-space: nowrap; }
+      #clock { font-size: 15px; font-variant-numeric: tabular-nums; min-width: 9.5em; }
+      #speed { display: flex; gap: 2px; }
+      #speed button { white-space: nowrap; border: 0; background: transparent; padding: 5px 10px; border-radius: 6px; min-width: 40px; }
+      #speed button:hover { background: rgba(255,255,255,0.08); }
+      #speed button.active { background: var(--accent); color: #1b1b1b; font-weight: 600; }
+
+      #hint {
+        position: fixed; left: 12px; bottom: 12px; padding: 6px 10px; border-radius: 6px;
+        background: rgba(0, 0, 0, 0.55); color: #ddd; pointer-events: none;
+      }
+
+      #follow {
+        position: fixed; top: 10px; left: 10px; width: 250px; padding: 12px 14px;
+        background: var(--panel); border: 1px solid var(--line); border-radius: 10px;
+        box-shadow: 0 4px 16px rgba(0,0,0,0.3);
+      }
+      #follow .name { margin: 0; font-size: 17px; }
+      #follow .sub, #follow .extra, #follow .history { margin: 2px 0 0; color: var(--quiet); }
+      #follow .status { margin: 10px 0; padding: 6px 8px; background: rgba(255,255,255,0.06); border-radius: 6px; }
+      #follow .need { display: grid; grid-template-columns: 4em 1fr; align-items: center; gap: 6px; margin: 4px 0; color: var(--quiet); }
+      #follow .bar { height: 7px; background: rgba(255,255,255,0.1); border-radius: 4px; overflow: hidden; }
+      #follow .fill { height: 100%; border-radius: 4px; transition: width 0.3s; }
+      #follow .extra { margin-top: 8px; }
+      #follow .close, #section .close { position: absolute; top: 6px; right: 8px; border: 0; background: transparent; font-size: 20px; line-height: 1; color: var(--quiet); }
+      #follow .lock { margin-top: 8px; width: 100%; padding: 5px; border: 1px solid var(--line); background: transparent; border-radius: 6px; }
+
+      #section {
+        position: fixed; top: 0; right: 0; bottom: 0; width: 40vw; min-width: 280px;
+        display: flex; flex-direction: column; background: var(--panel); border-left: 1px solid var(--line);
+        box-shadow: -6px 0 20px rgba(0,0,0,0.35);
+      }
+      #section header { position: relative; padding: 12px 40px 10px 16px; border-bottom: 1px solid var(--line); }
+      #section h2 { margin: 0; font-size: 16px; }
+      #section .sub { margin: 2px 0 0; color: var(--quiet); }
+      #section .scroll { flex: 1; overflow-y: auto; overflow-x: hidden; }
+      #section canvas { display: block; cursor: pointer; }
+      #section .handle { position: absolute; left: -4px; top: 0; bottom: 0; width: 8px; cursor: ew-resize; touch-action: none; }
+
+      @media (max-width: 700px) {
+        #section { top: auto; left: 0; width: auto !important; height: 50vh; min-width: 0; border-left: 0; border-top: 1px solid var(--line); }
+        #section .handle { display: none; }
+        #follow { width: auto; right: 10px; top: 58px; padding: 10px 12px; }
+        #follow .status { margin: 6px 0; }
+        #follow .needs { display: grid; grid-template-columns: 1fr 1fr; column-gap: 12px; }
+        #follow .need { grid-template-columns: 3.2em 1fr; margin: 2px 0; }
+        #follow .history { display: none; }
+        #topbar { top: 8px; gap: 6px; padding: 4px 4px 4px 10px; }
+        #clock { min-width: 0; font-size: 14px; }
+        #speed button { padding: 5px 7px; min-width: 0; }
+        #hint { display: none; }
+      }
+      [hidden] { display: none !important; }
     </style>
   </head>
   <body>
     <canvas id="view"></canvas>
-    <div id="hud"></div>
+
+    <div id="topbar">
+      <span id="clock"></span>
+      <div id="speed">
+        <button data-speed="0" title="空白鍵">暫停</button>
+        <button data-speed="1" title="1×（1）">1×</button>
+        <button data-speed="4" title="4×（2）">4×</button>
+        <button data-speed="16" title="16×（3）">16×</button>
+      </div>
+    </div>
+
+    <div id="follow" hidden>
+      <button class="close" title="取消跟隨">×</button>
+      <h3 class="name"></h3>
+      <p class="sub"></p>
+      <p class="status"></p>
+      <div class="needs"></div>
+      <p class="extra"></p>
+      <p class="history"></p>
+      <button class="lock">鏡頭跟隨</button>
+    </div>
+
+    <aside id="section" hidden>
+      <div class="handle"></div>
+      <header>
+        <h2></h2>
+        <p class="sub"></p>
+        <button class="close" title="關閉">×</button>
+      </header>
+      <div class="scroll"><canvas></canvas></div>
+    </aside>
+
+    <div id="hint"></div>
     <script type="module" src="/src/main.ts"></script>
   </body>
 </html>

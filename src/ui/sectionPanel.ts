@@ -1,0 +1,117 @@
+import { FLOOR_H, type FigureMark, drawSection, floorTop, sectionHeight } from '../render/sectionView';
+import type { Building, World } from '../sim/world';
+
+const TYPE_LABEL: Record<string, string> = {
+  apartment: '住宅',
+  office: '辦公',
+  shop: '商店',
+  restaurant: '餐飲',
+  hospital: '醫療',
+  police: '治安',
+  park: '公園',
+};
+
+/** Slide-out panel showing one building's cutaway. */
+export class SectionPanel {
+  readonly el = document.querySelector<HTMLElement>('#section')!;
+  private title = this.el.querySelector<HTMLHeadingElement>('h2')!;
+  private sub = this.el.querySelector<HTMLParagraphElement>('.sub')!;
+  private scroller = this.el.querySelector<HTMLDivElement>('.scroll')!;
+  private canvas = this.el.querySelector<HTMLCanvasElement>('canvas')!;
+  private ctx = this.canvas.getContext('2d')!;
+  private marks: FigureMark[] = [];
+  buildingId: string | null = null;
+
+  constructor(onClose: () => void, onPick: (residentId: string) => void, onResize: () => void) {
+    this.el.querySelector('.close')!.addEventListener('click', onClose);
+    this.canvas.addEventListener('click', (e) => {
+      const rect = this.canvas.getBoundingClientRect();
+      const x = e.clientX - rect.left;
+      const y = e.clientY - rect.top;
+      const hit = this.marks.find((m) => Math.hypot(m.x - x, m.y - y) <= m.r);
+      if (hit) onPick(hit.id);
+    });
+
+    // Drag the left edge to resize (desktop).
+    const handle = this.el.querySelector<HTMLDivElement>('.handle')!;
+    handle.addEventListener('pointerdown', (e) => {
+      handle.setPointerCapture(e.pointerId);
+      const move = (ev: PointerEvent) => {
+        const w = Math.min(innerWidth * 0.8, Math.max(280, innerWidth - ev.clientX));
+        this.el.style.width = `${w}px`;
+        onResize();
+      };
+      const up = () => {
+        handle.removeEventListener('pointermove', move);
+        handle.removeEventListener('pointerup', up);
+      };
+      handle.addEventListener('pointermove', move);
+      handle.addEventListener('pointerup', up);
+    });
+  }
+
+  get isOpen(): boolean {
+    return this.buildingId !== null;
+  }
+
+  /** Width the panel covers on the right of the screen (0 on mobile, where it sits at the bottom). */
+  get coverWidth(): number {
+    return this.isOpen && !isMobile() ? this.el.getBoundingClientRect().width : 0;
+  }
+
+  get coverHeight(): number {
+    return this.isOpen && isMobile() ? this.el.getBoundingClientRect().height : 0;
+  }
+
+  open(b: Building): void {
+    const changed = this.buildingId !== b.id;
+    this.buildingId = b.id;
+    this.el.hidden = false;
+    this.title.textContent = b.name;
+    if (changed) {
+      this.resizeCanvas(b);
+      // Start at street level.
+      this.scroller.scrollTop = this.scroller.scrollHeight;
+    }
+  }
+
+  close(): void {
+    this.buildingId = null;
+    this.el.hidden = true;
+  }
+
+  /** Scroll so a floor is visible. */
+  reveal(b: Building, level: number): void {
+    const top = floorTop(b, level);
+    const view = this.scroller;
+    if (top < view.scrollTop || top + FLOOR_H > view.scrollTop + view.clientHeight) {
+      view.scrollTop = top - view.clientHeight / 2 + FLOOR_H / 2;
+    }
+  }
+
+  draw(world: World, selectedId: string | null): void {
+    if (!this.buildingId) return;
+    const b = world.buildings[this.buildingId];
+    if (this.canvas.width !== Math.round(this.scroller.clientWidth * devicePixelRatio)) this.resizeCanvas(b);
+    const people = Object.values(world.residents).filter(
+      (r) => r.location.kind === 'building' && r.location.buildingId === b.id,
+    ).length;
+    const floors = b.type === 'park' ? '' : `${b.floors.length} 層 · `;
+    this.sub.textContent = `${TYPE_LABEL[b.type]} · ${floors}現在 ${people} 人`;
+    this.ctx.setTransform(devicePixelRatio, 0, 0, devicePixelRatio, 0, 0);
+    this.marks = drawSection(this.ctx, world, b, this.scroller.clientWidth, selectedId);
+  }
+
+  private resizeCanvas(b: Building): void {
+    const w = this.scroller.clientWidth;
+    const h = sectionHeight(b);
+    this.canvas.width = Math.round(w * devicePixelRatio);
+    this.canvas.height = Math.round(h * devicePixelRatio);
+    this.canvas.style.width = `${w}px`;
+    this.canvas.style.height = `${h}px`;
+  }
+}
+
+export function isMobile(): boolean {
+  return innerWidth <= 700;
+}

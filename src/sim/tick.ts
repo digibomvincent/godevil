@@ -1,0 +1,23 @@
+import { Rng } from './rng';
+import { decide } from './systems/decide';
+import { advance } from './systems/move';
+import { dailyEconomy, updateNeeds } from './systems/needs';
+import { MINUTES_PER_DAY } from './time';
+import type { World } from './world';
+
+/** Advance the world by one game minute. Deterministic for a given world state. */
+export function step(world: World): void {
+  const rng = new Rng(world.rngState);
+  for (const r of Object.values(world.residents)) {
+    updateNeeds(world, r);
+    advance(world, r);
+    decide(world, r, rng);
+  }
+  world.time += 1;
+  if (world.time % MINUTES_PER_DAY === 0) dailyEconomy(world);
+  world.rngState = rng.getState();
+}
+
+export function run(world: World, minutes: number): void {
+  for (let i = 0; i < minutes; i++) step(world);
+}

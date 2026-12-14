@@ -1,5 +1,6 @@
 import buildingData from '../data/buildings.json';
-import roomCapacity from '../data/rooms.json';
+import roomData from '../data/rooms.json';
+import { generateResidents } from './population';
 import { Rng } from './rng';
 import {
   type Building,
@@ -22,7 +23,7 @@ interface BuildingSpec {
 }
 
 const SPECS = buildingData as unknown as Record<BuildingType, BuildingSpec>;
-const CAPACITY = roomCapacity as Record<string, number>;
+const ROOMS = roomData as Record<string, { name: string; capacity: number }>;
 
 /** Layout: roads between blocks, a sidewalk ring around each block, a lot inside. */
 export const ROAD = 2;
@@ -31,6 +32,7 @@ export const LOT = 8;
 export const BLOCKS = 4;
 const PERIOD = LOT + SIDEWALK * 2 + ROAD;
 export const MAP_SIZE = ROAD + BLOCKS * PERIOD;
+export const RESIDENT_COUNT = 50;
 
 /** Types every city gets, plus a few random extras to reach 13–15 buildings. */
 const REQUIRED: BuildingType[] = [
@@ -70,7 +72,10 @@ export function generateWorld(seed: number): World {
     buildings[id] = placeBuilding(rng, map, id, type, `${SPECS[type].name} ${n} 號`, bx, by);
   });
 
-  return { time: 0, seed, rngState: rng.getState(), map, buildings };
+  /** The city wakes up at 06:00 on day 1. */
+  const time = 6 * 60;
+  const residents = generateResidents(buildings, rng, time, RESIDENT_COUNT);
+  return { time, seed, rngState: rng.getState(), map, buildings, residents };
 }
 
 function buildMap(): TileMap {
@@ -156,7 +161,7 @@ function makeFloors(rng: Rng, buildingId: string, spec: BuildingSpec): Floor[] {
   const room = (level: number, i: number, purpose: string) => ({
     id: `${buildingId}-f${level}-r${i}`,
     purpose,
-    capacity: CAPACITY[purpose] ?? 4,
+    capacity: ROOMS[purpose]?.capacity ?? 4,
   });
 
   const count = rng.int(spec.floors[0], spec.floors[1]);

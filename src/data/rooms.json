@@ -1,0 +1,17 @@
+{
+  "lobby": 10,
+  "stairwell": 6,
+  "unit": 4,
+  "rooftop": 8,
+  "office": 12,
+  "meeting": 8,
+  "pantry": 6,
+  "salesfloor": 10,
+  "storage": 2,
+  "dining": 20,
+  "kitchen": 4,
+  "emergency": 10,
+  "ward": 8,
+  "cell": 4,
+  "outdoor": 60
+}

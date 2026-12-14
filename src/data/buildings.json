@@ -1,0 +1,58 @@
+{
+  "apartment": {
+    "name": "公寓",
+    "floors": [4, 8],
+    "size": [5, 7],
+    "ground": ["lobby", "stairwell"],
+    "upper": ["unit", "unit", "unit", "unit", "stairwell"],
+    "top": ["rooftop"]
+  },
+  "office": {
+    "name": "辦公大樓",
+    "floors": [8, 20],
+    "size": [6, 8],
+    "ground": ["lobby", "stairwell"],
+    "upper": ["office", "office", "meeting", "pantry", "stairwell"],
+    "top": []
+  },
+  "shop": {
+    "name": "便利商店",
+    "floors": [1, 2],
+    "size": [3, 5],
+    "ground": ["salesfloor", "storage"],
+    "upper": ["storage"],
+    "top": []
+  },
+  "restaurant": {
+    "name": "餐廳",
+    "floors": [1, 2],
+    "size": [4, 5],
+    "ground": ["dining", "kitchen"],
+    "upper": ["dining"],
+    "top": []
+  },
+  "hospital": {
+    "name": "醫院",
+    "floors": [3, 6],
+    "size": [7, 8],
+    "ground": ["emergency", "lobby", "stairwell"],
+    "upper": ["ward", "ward", "ward", "stairwell"],
+    "top": []
+  },
+  "police": {
+    "name": "警察局",
+    "floors": [2, 3],
+    "size": [5, 6],
+    "ground": ["office", "cell", "stairwell"],
+    "upper": ["office", "office", "stairwell"],
+    "top": []
+  },
+  "park": {
+    "name": "公園",
+    "floors": [0, 0],
+    "size": [8, 8],
+    "ground": ["outdoor"],
+    "upper": [],
+    "top": []
+  }
+}

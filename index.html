@@ -1,0 +1,23 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>神魔之城</title>
+    <style>
+      html, body { margin: 0; height: 100%; overflow: hidden; background: #1e2027; }
+      #view { display: block; width: 100vw; height: 100vh; cursor: grab; touch-action: none; }
+      #view.dragging { cursor: grabbing; }
+      #hud {
+        position: fixed; left: 12px; bottom: 12px; padding: 6px 10px; border-radius: 6px;
+        background: rgba(0, 0, 0, 0.55); color: #eee; font: 13px system-ui, sans-serif;
+        pointer-events: none;
+      }
+    </style>
+  </head>
+  <body>
+    <canvas id="view"></canvas>
+    <div id="hud"></div>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>

@@ -1,5 +1,5 @@
 import { pointAlong } from '../sim/path';
-import { WALK_SPEED } from '../sim/systems/move';
+import { walkSpeedOf } from '../sim/systems/move';
 import type { Point, Resident, World } from '../sim/world';
 import { hash } from './style';
 
@@ -13,7 +13,7 @@ export function mapPosition(world: World, r: Resident, alpha: number): Point | n
   if (loc.kind === 'street') {
     const step = r.action?.steps[0];
     if (step?.kind === 'walk') {
-      const p = pointAlong(step.path, step.progress + alpha * WALK_SPEED);
+      const p = pointAlong(step.path, step.progress + alpha * walkSpeedOf(r));
       return { x: p.x + 0.5, y: p.y + 0.5 };
     }
     return { x: loc.x + 0.5, y: loc.y + 0.5 };

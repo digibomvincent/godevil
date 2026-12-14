@@ -25,7 +25,7 @@
       #speed button.active { background: var(--accent); color: #1b1b1b; font-weight: 600; }
 
       #hint {
-        position: fixed; left: 12px; bottom: 12px; padding: 6px 10px; border-radius: 6px;
+        position: fixed; left: 12px; top: 12px; display: none; padding: 6px 10px; border-radius: 6px;
         background: rgba(0, 0, 0, 0.55); color: #ddd; pointer-events: none;
       }
 
@@ -69,6 +69,93 @@
         #speed button { padding: 5px 7px; min-width: 0; }
         #hint { display: none; }
       }
+
+      #view.targeting { cursor: crosshair; }
+
+      #power { display: flex; align-items: center; gap: 8px; padding: 0 6px; border-left: 1px solid var(--line); border-right: 1px solid var(--line); }
+      #power .side { font-weight: 600; }
+      #power .meter { width: 120px; height: 10px; background: rgba(255,255,255,0.1); border-radius: 5px; overflow: hidden; }
+      #power .fill { height: 100%; border-radius: 5px; transition: width 0.4s; }
+      #power[data-side="god"] .fill { background: linear-gradient(90deg, #f6c445, #fff0a8); box-shadow: 0 0 8px #f6c445; }
+      #power[data-side="demon"] .fill { background: linear-gradient(90deg, #7b2fd1, #d27bff); box-shadow: 0 0 8px #b04dff; }
+      #power .value { font-variant-numeric: tabular-nums; min-width: 1.8em; text-align: right; font-weight: 600; }
+      #power .rate { color: var(--quiet); font-size: 12px; font-variant-numeric: tabular-nums; }
+
+      #spellbar {
+        position: fixed; bottom: 14px; left: 50%; transform: translateX(-50%);
+        display: flex; gap: 8px; padding: 8px; border-radius: 14px;
+        background: var(--panel); border: 1px solid var(--line); box-shadow: 0 6px 24px rgba(0,0,0,0.4);
+      }
+      .spell {
+        position: relative; width: 92px; height: 66px; padding: 6px 6px 4px; border-radius: 10px;
+        display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px;
+        border: 1px solid var(--line); background: rgba(255,255,255,0.04); overflow: hidden;
+        transition: transform 0.1s, background 0.15s;
+      }
+      .spell:hover { transform: translateY(-2px); background: rgba(255,255,255,0.09); }
+      #spellbar[data-side="god"] .spell.active { border-color: #ffd75e; box-shadow: 0 0 0 2px #ffd75e inset, 0 0 16px rgba(255,215,94,0.5); }
+      #spellbar[data-side="demon"] .spell.active { border-color: #b04dff; box-shadow: 0 0 0 2px #b04dff inset, 0 0 16px rgba(176,77,255,0.5); }
+      .spell .name { font-size: 15px; font-weight: 600; }
+      .spell .cost { font-size: 12px; color: var(--quiet); }
+      .spell .cost::before { content: '◆ '; }
+      #spellbar[data-side="god"] .spell .cost::before { color: #ffd75e; }
+      #spellbar[data-side="demon"] .spell .cost::before { color: #c27cff; }
+      .spell .tier { position: absolute; top: 4px; right: 6px; font-size: 10px; color: var(--quiet); }
+      .spell .key { position: absolute; top: 4px; left: 6px; font-size: 10px; color: var(--quiet); }
+      .spell.blocked { opacity: 0.45; }
+      .spell .cd { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; background: rgba(10,12,18,0.72); font-size: 12px; }
+
+      #spelltip {
+        position: fixed; transform: translateX(-50%); width: 240px; padding: 10px 12px; border-radius: 10px;
+        background: #0f1117; border: 1px solid var(--line); box-shadow: 0 6px 20px rgba(0,0,0,0.5); pointer-events: none; z-index: 5;
+      }
+      #spelltip b { font-size: 15px; }
+      #spelltip .meta { display: block; margin-top: 2px; color: var(--quiet); font-size: 12px; }
+      #spelltip p { margin: 6px 0 0; line-height: 1.5; }
+      #spelltip .why { color: #ff9a8a; }
+
+      #targethint {
+        position: fixed; top: 62px; transform: translateX(-50%); padding: 7px 14px; border-radius: 8px;
+        background: rgba(20,14,34,0.92); border: 1px solid #b38cff; color: #fff; white-space: nowrap;
+      }
+
+      #toasts { position: fixed; right: 14px; bottom: 100px; display: flex; flex-direction: column; gap: 6px; align-items: flex-end; pointer-events: none; z-index: 4; }
+      .toast { max-width: 360px; padding: 8px 12px; border-radius: 8px; background: var(--panel); border: 1px solid var(--line); box-shadow: 0 4px 14px rgba(0,0,0,0.35); transition: opacity 0.4s, transform 0.4s; }
+      .toast.out { opacity: 0; transform: translateX(20px); }
+      .toast.warn { border-color: #e5533d; }
+      .toast.god { border-color: #ffd75e; }
+      .toast.demon { border-color: #b04dff; }
+
+      #follow .section-title { margin: 10px 0 2px; font-size: 11px; color: var(--quiet); letter-spacing: 0.05em; }
+      #follow .bar { position: relative; }
+      #follow .mark { position: absolute; top: -2px; bottom: -2px; width: 1px; background: rgba(255,255,255,0.55); }
+      #follow .fill.feeds { box-shadow: 0 0 6px currentColor; filter: brightness(1.25); }
+      #follow .spells { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 8px; }
+      #follow .chip { font-size: 11px; padding: 2px 7px; border-radius: 10px; }
+      #follow .chip.god { background: rgba(255,215,94,0.18); color: #ffe9a6; border: 1px solid rgba(255,215,94,0.5); }
+      #follow .chip.demon { background: rgba(176,77,255,0.18); color: #e6c9ff; border: 1px solid rgba(176,77,255,0.5); }
+
+      #sidepicker {
+        position: fixed; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 22px;
+        background: radial-gradient(ellipse at center, rgba(20,22,34,0.82), rgba(6,7,12,0.95)); z-index: 10;
+      }
+      #sidepicker h1 { margin: 0; font-size: 34px; letter-spacing: 0.15em; }
+      #sidepicker .lead { margin: 0; color: var(--quiet); font-size: 14px; }
+      #sidepicker .choices { display: flex; gap: 22px; }
+      #sidepicker .card {
+        width: 300px; padding: 22px 22px 18px; border-radius: 16px; text-align: left; cursor: pointer;
+        background: rgba(255,255,255,0.04); border: 1px solid var(--line); transition: transform 0.15s, box-shadow 0.15s;
+      }
+      #sidepicker .card:hover { transform: translateY(-4px); }
+      #sidepicker .card.god:hover { box-shadow: 0 0 0 2px #ffd75e, 0 10px 40px rgba(255,215,94,0.25); }
+      #sidepicker .card.demon:hover { box-shadow: 0 0 0 2px #b04dff, 0 10px 40px rgba(176,77,255,0.3); }
+      #sidepicker .card .icon { font-size: 40px; }
+      #sidepicker .card h2 { margin: 4px 0 12px; font-size: 22px; }
+      #sidepicker .card.god h2 { color: #ffd75e; }
+      #sidepicker .card.demon h2 { color: #d08bff; }
+      #sidepicker dl { margin: 0; display: grid; grid-template-columns: 4em 1fr; gap: 6px 8px; line-height: 1.5; }
+      #sidepicker dt { color: var(--quiet); }
+      #sidepicker dd { margin: 0; }
       [hidden] { display: none !important; }
     </style>
   </head>
@@ -77,6 +164,7 @@
 
     <div id="topbar">
       <span id="clock"></span>
+      <div id="power"><span class="side"></span><div class="meter"><div class="fill"></div></div><span class="value"></span><span class="rate"></span></div>
       <div id="speed">
         <button data-speed="0" title="空白鍵">暫停</button>
         <button data-speed="1" title="1×（1）">1×</button>
@@ -91,6 +179,9 @@
       <p class="sub"></p>
       <p class="status"></p>
       <div class="needs"></div>
+      <p class="section-title">情緒（白線是力量門檻）</p>
+      <div class="moods"></div>
+      <div class="spells" hidden></div>
       <p class="extra"></p>
       <p class="history"></p>
       <button class="lock">鏡頭跟隨</button>
@@ -107,6 +198,36 @@
     </aside>
 
     <div id="hint"></div>
+    <div id="targethint" hidden></div>
+    <div id="spellbar"></div>
+    <div id="spelltip" hidden></div>
+    <div id="toasts"></div>
+
+    <div id="sidepicker" hidden>
+      <h1>神魔之城</h1>
+      <p class="lead">城市自己運作。你只能間接影響居民——挑時機、挑對象，然後看故事怎麼長出來。</p>
+      <div class="choices">
+        <button class="card god" data-side="god">
+          <div class="icon">😇</div>
+          <h2>扮演神</h2>
+          <dl>
+            <dt>力量來源</dt><dd>希望與感恩：願望成真、困境中獲救、心情好轉</dd>
+            <dt>兩難</dt><dd>城市太安逸，大家不再許願，神的力量就枯竭</dd>
+            <dt>風格</dt><dd>慢慢經營，長期回報</dd>
+          </dl>
+        </button>
+        <button class="card demon" data-side="demon">
+          <div class="icon">😈</div>
+          <h2>扮演魔</h2>
+          <dl>
+            <dt>力量來源</dt><dd>焦慮與慾望：負債、過勞、嫉妒、犯罪</dd>
+            <dt>兩難</dt><dd>城市崩潰、人口流失，就沒有人可以讓你吃了</dd>
+            <dt>風格</dt><dd>高風險，刺激</dd>
+          </dl>
+        </button>
+      </div>
+      <p class="lead">操作：拖曳平移 · 滾輪縮放 · 點大樓看剖面 · 點居民跟隨 · 空白鍵暫停 · 1/2/3 速度 · 4–8 法術 · 右鍵或 Esc 取消</p>
+    </div>
     <script type="module" src="/src/main.ts"></script>
   </body>
 </html>

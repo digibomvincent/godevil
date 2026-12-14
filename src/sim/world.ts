@@ -71,20 +71,26 @@ export interface Traits {
   desire: number;
 }
 
-/** 0–100. */
+/** 0–100. Hope feeds gods; anxiety and desire feed demons. */
 export interface Mood {
   happiness: number;
   stress: number;
   hope: number;
   anxiety: number;
+  desire: number;
 }
+
+/** Address of a single number on a resident, e.g. 'mood.hope'. */
+export type StatPath = `needs.${keyof Needs}` | `mood.${keyof Mood}`;
+
+export type Side = 'god' | 'demon';
 
 /** Street positions are in tile units (x, y of a tile's top-left corner). */
 export type Location =
   | { kind: 'street'; x: number; y: number }
   | { kind: 'building'; buildingId: Id; floor: number; roomId: Id };
 
-export type ActionType = 'sleep' | 'eat' | 'work' | 'socialize' | 'shop' | 'relax' | 'stroll';
+export type ActionType = 'sleep' | 'eat' | 'work' | 'socialize' | 'shop' | 'relax' | 'stroll' | 'steal';
 
 /** Steps still to take before (and including) doing the action. */
 export type Step =
@@ -109,12 +115,21 @@ export interface Action {
   startedAt: number;
 }
 
+/** A temporary effect left on a resident by a spell or event. */
 export interface Modifier {
   /** Spell or event id. */
   source: string;
-  stat?: string;
+  side?: Side;
   /** Added to an action's utility score. */
   actionBias?: Partial<Record<ActionType, number>>;
+  /** Stat changes applied when the resident next wakes up, then removed. */
+  onWake?: Partial<Record<StatPath, number>>;
+  /** Walking speed multiplier for the next trip, then removed. */
+  walkSpeed?: number;
+  /** Wage multiplier for the next work shift, then removed. */
+  workBoost?: number;
+  /** Chance (0–1) of a raise when that boosted shift ends. */
+  promotionChance?: number;
   expiresAt: number;
 }
 
@@ -130,6 +145,8 @@ export interface Resident {
   traits: Traits;
   mood: Mood;
   money: number;
+  /** Multiplier on the job's wage (raises). */
+  wageFactor: number;
   /** Affinity −100..100. */
   relations: Record<Id, number>;
   location: Location;
@@ -141,6 +158,25 @@ export interface Resident {
   history: Id[];
 }
 
+export interface GameEvent {
+  id: Id;
+  time: number;
+  type: string;
+  /** 1..10. */
+  drama: number;
+  actors: Id[];
+  where: Location | null;
+  text: string;
+}
+
+export interface Player {
+  side: Side;
+  /** 0..100; fractional while regenerating. */
+  power: number;
+  /** Key (spell id, or `target:<residentId>`) → time the cooldown ends. */
+  cooldowns: Record<string, number>;
+}
+
 export interface World {
   /** In-game minutes since day 1 00:00. */
   time: number;
@@ -149,6 +185,8 @@ export interface World {
   map: TileMap;
   buildings: Record<Id, Building>;
   residents: Record<Id, Resident>;
+  events: GameEvent[];
+  player: Player;
 }
 
 export function tileAt(map: TileMap, x: number, y: number): Tile | undefined {
@@ -191,4 +229,23 @@ export function findRoom(world: World, roomId: Id): RoomRef {
 
 export function clamp(v: number, min = 0, max = 100): number {
   return v < min ? min : v > max ? max : v;
+}
+
+export function getStat(r: Resident, path: StatPath): number {
+  const [group, key] = path.split('.') as ['needs' | 'mood', string];
+  return (r[group] as unknown as Record<string, number>)[key];
+}
+
+export function addStat(r: Resident, path: StatPath, delta: number): void {
+  const [group, key] = path.split('.') as ['needs' | 'mood', string];
+  const obj = r[group] as unknown as Record<string, number>;
+  obj[key] = clamp(obj[key] + delta);
+}
+
+/** Record something that happened; returns the event. */
+export function logEvent(world: World, e: Omit<GameEvent, 'id' | 'time'>): GameEvent {
+  const event = { id: `e${world.events.length}`, time: world.time, ...e };
+  world.events.push(event);
+  for (const id of e.actors) world.residents[id]?.history.push(event.id);
+  return event;
 }

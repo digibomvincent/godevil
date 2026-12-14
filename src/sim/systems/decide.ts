@@ -28,6 +28,9 @@ export function decide(world: World, r: Resident, rng: Rng): void {
     if (!isDone(world, r, a, hour)) {
       if (world.time - r.lastDecision < RECONSIDER_EVERY) return;
       current = scoreOf(world, r, a.type, hour, 1);
+    } else {
+      ACTIONS[a.type].finish?.(world, r, rng);
+      r.action = null;
     }
   }
 
@@ -37,6 +40,8 @@ export function decide(world: World, r: Resident, rng: Rng): void {
   if (current !== null) {
     if (best.score <= current + SWITCH_MARGIN) return;
     if (best.option.type === a!.type && best.option.buildingId === a!.buildingId) return;
+    // Interrupted: some actions still wrap up (e.g. a boosted shift).
+    if (a!.type === 'sleep' || a!.type === 'work') ACTIONS[a!.type].finish?.(world, r, rng);
   }
   r.action = plan(world, r, best.option);
 }
@@ -115,7 +120,7 @@ function stairs(from: number, to: number): Step[] {
 }
 
 /** Turn a chosen option into the steps to get there and do it. */
-function plan(world: World, r: Resident, option: Option): Action {
+export function plan(world: World, r: Resident, option: Option): Action {
   const target = world.buildings[option.buildingId];
   const { roomId, floor } = chooseRoom(world, r, option);
   const steps: Step[] = [];

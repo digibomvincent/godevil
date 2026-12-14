@@ -1,7 +1,11 @@
 import buildingData from '../data/buildings.json';
 import { jobOf } from './jobs';
+import type { Rng } from './rng';
 import { hourOf, inHours } from './time';
-import type { ActionType, Building, BuildingType, Id, Needs, Resident, World } from './world';
+import {
+  type ActionType, type Building, type BuildingType, type Id, type Needs, type Resident, type StatPath, type World,
+  addStat, logEvent,
+} from './world';
 
 /** A concrete place and terms for doing an action. */
 export interface Option {
@@ -26,6 +30,27 @@ export interface ActionDef {
   options(world: World, r: Resident, hour: number): Option[];
   /** Condition-based end (timed actions end on duration instead). */
   done?(world: World, r: Resident, hour: number): boolean;
+  /** Runs once when the resident finishes doing it. */
+  finish?(world: World, r: Resident, rng: Rng): void;
+}
+
+/** Apply and remove modifiers that trigger on a key (e.g. onWake). */
+function consume(r: Resident, key: 'onWake' | 'workBoost'): { promotion: number; boosted: boolean } {
+  let promotion = 0;
+  let boosted = false;
+  r.modifiers = r.modifiers.filter((m) => {
+    if (key === 'onWake' && m.onWake) {
+      for (const [k, v] of Object.entries(m.onWake) as [StatPath, number][]) addStat(r, k, v);
+      return false;
+    }
+    if (key === 'workBoost' && m.workBoost) {
+      boosted = true;
+      promotion = Math.max(promotion, m.promotionChance ?? 0);
+      return false;
+    }
+    return true;
+  });
+  return { promotion, boosted };
 }
 
 const OPEN = Object.fromEntries(
@@ -81,6 +106,9 @@ export const ACTIONS: Record<ActionType, ActionDef> = {
     done: (_w, r, h) =>
       (inHours(h, wakeHour(r), 21) && r.needs.energy >= 70) ||
       (!inHours(h, 21, wakeHour(r)) && r.needs.energy >= 100),
+    finish: (_w, r) => {
+      consume(r, 'onWake');
+    },
   },
 
   eat: {
@@ -109,6 +137,18 @@ export const ACTIONS: Record<ActionType, ActionDef> = {
       return [{ type: 'work', label: job.workLabel, buildingId: r.workplaceId!, purposes: job.rooms, cost: 0, duration: null }];
     },
     done: (_w, r, h) => !inShift(r, h),
+    finish: (world, r, rng) => {
+      const { boosted, promotion } = consume(r, 'workBoost');
+      if (!boosted) return;
+      if (rng.next() < promotion) {
+        r.wageFactor = Math.round(r.wageFactor * 1.2 * 100) / 100;
+        addStat(r, 'mood.hope', 20);
+        addStat(r, 'mood.happiness', 15);
+        logEvent(world, { type: 'promotion', drama: 6, actors: [r.id], where: r.location, text: `${r.name}靈光一閃，升職加薪了` });
+      } else {
+        addStat(r, 'mood.hope', 8);
+      }
+    },
   },
 
   socialize: {
@@ -143,6 +183,38 @@ export const ACTIONS: Record<ActionType, ActionDef> = {
     weight: () => 1,
     perMinute: { fun: 0.6 },
     options: (_w, r) => [home(r, 'relax', '在家休息', 60)],
+  },
+
+  steal: {
+    icon: '🤫',
+    // Rare on its own; desire, debt and a cold heart make it likelier. Demons push it with whispers.
+    urgency: (r) => {
+      const want = Math.pow(r.mood.desire / 100, 2) * 0.55;
+      const broke = r.money < 300 ? 0.25 : 0;
+      return Math.max(0, want + broke - 0.12);
+    },
+    weight: (r) => Math.max(0.1, 1 - r.traits.kindness * 0.6),
+    perMinute: {},
+    options: (w, _r, h) =>
+      places(w, 'shop', h).map((b) => ({
+        type: 'steal' as const, label: '順手牽羊', buildingId: b.id, purposes: ['salesfloor'], cost: 0, duration: 15,
+      })),
+    finish: (world, r, rng) => {
+      const shop = world.buildings[r.action!.buildingId];
+      const caught = rng.next() < 0.3;
+      if (caught) {
+        r.money -= 150;
+        addStat(r, 'mood.stress', 25);
+        addStat(r, 'mood.anxiety', 25);
+        addStat(r, 'mood.happiness', -15);
+        logEvent(world, { type: 'caught', drama: 7, actors: [r.id], where: r.location, text: `${r.name}在${shop.name}偷東西被當場抓到，罰款 $150` });
+      } else {
+        r.money += 60;
+        addStat(r, 'mood.desire', -30);
+        addStat(r, 'mood.anxiety', r.traits.kindness > -0.3 ? 15 : 3);
+        logEvent(world, { type: 'theft', drama: 6, actors: [r.id], where: r.location, text: `${r.name}從${shop.name}順手牽羊，沒有人發現` });
+      }
+    },
   },
 
   stroll: {

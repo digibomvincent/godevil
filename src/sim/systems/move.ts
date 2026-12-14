@@ -4,6 +4,13 @@ import type { Resident, World } from '../world';
 /** Tiles walked per game minute (~60 m/min). */
 export const WALK_SPEED = 6;
 
+/** Tiles per minute for this resident (spells can hurry them along). */
+export function walkSpeedOf(r: Resident): number {
+  let f = 1;
+  for (const m of r.modifiers) if (m.walkSpeed) f = Math.max(f, m.walkSpeed);
+  return WALK_SPEED * f;
+}
+
 /** Pick the room someone stands in while on a given floor of a building on the way somewhere. */
 function transitRoom(world: World, buildingId: string, floor: number): string {
   const f = world.buildings[buildingId].floors.find((fl) => fl.level === floor);
@@ -43,10 +50,12 @@ export function advance(world: World, r: Resident): void {
         continue;
       }
       case 'walk': {
-        step.progress = Math.min(pathLength(step.path), step.progress + WALK_SPEED);
+        step.progress = Math.min(pathLength(step.path), step.progress + walkSpeedOf(r));
         const p = pointAlong(step.path, step.progress);
         r.location = { kind: 'street', x: p.x, y: p.y };
         if (step.progress >= pathLength(step.path)) {
+          // A hurried trip is over.
+          r.modifiers = r.modifiers.filter((m) => !m.walkSpeed);
           a.steps.shift();
           continue;
         }

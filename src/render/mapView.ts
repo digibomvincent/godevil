@@ -1,6 +1,8 @@
+import { contribution } from '../sim/systems/power';
 import { hourOf } from '../sim/time';
 import type { Tile, World } from '../sim/world';
 import type { Camera } from './camera';
+import { Effects, SIDE_COLOR, TextStack, drawAura, drawBurst, drawFloatText, drawWave } from './fx';
 import { mapPosition } from './positions';
 import { BUILDING_COLOR, JOB_COLOR, darkness, hash } from './style';
 
@@ -17,6 +19,11 @@ export interface MapOptions {
   alpha: number;
   selectedId: string | null;
   highlightBuildingId: string | null;
+  /** Residents picked as spell targets so far. */
+  targetIds: string[];
+  fx: Effects;
+  /** Seconds, for animation. */
+  now: number;
 }
 
 /** A resident drawn this frame, in screen pixels (for click hit-testing). */
@@ -140,7 +147,37 @@ export function drawMap(
     }
   }
 
-  return drawResidents(ctx, world, cam, opts);
+  const marks = drawResidents(ctx, world, cam, opts);
+  drawEffects(ctx, world, cam, opts);
+  return marks;
+}
+
+/** Spell feedback on the map: bursts and floating text at the target, city-wide waves. */
+function drawEffects(ctx: CanvasRenderingContext2D, world: World, cam: Camera, opts: MapOptions): void {
+  const stack = new TextStack();
+  for (const f of opts.fx.list) {
+    if (!Effects.started(f, opts.now)) continue;
+    const p = Effects.progress(f, opts.now);
+    if (f.kind === 'wave') {
+      drawWave(ctx, cam.viewW, cam.viewH, f.side, p);
+      continue;
+    }
+    let pos: { x: number; y: number } | null = null;
+    if (f.residentId) {
+      const r = world.residents[f.residentId];
+      const wp = r && mapPosition(world, r, opts.alpha);
+      if (wp) pos = cam.worldToScreen(wp.x, wp.y);
+      else if (r?.location.kind === 'building') {
+        const fp = world.buildings[r.location.buildingId].footprint;
+        pos = cam.worldToScreen(fp.x + fp.w / 2, fp.y + fp.h / 2);
+      }
+    } else {
+      pos = { x: cam.viewW / 2, y: cam.viewH / 2 - 40 };
+    }
+    if (!pos) continue;
+    if (f.kind === 'burst') drawBurst(ctx, pos.x, pos.y, f.side, p);
+    else drawFloatText(ctx, pos.x, stack.place(pos.x, pos.y), f.text ?? '', f.side, p);
+  }
 }
 
 function drawResidents(ctx: CanvasRenderingContext2D, world: World, cam: Camera, opts: MapOptions): ResidentMark[] {
@@ -152,6 +189,16 @@ function drawResidents(ctx: CanvasRenderingContext2D, world: World, cam: Camera,
     if (!pos) continue;
     const p = cam.worldToScreen(pos.x, pos.y);
     if (p.x < -10 || p.y < -10 || p.x > cam.viewW + 10 || p.y > cam.viewH + 10) continue;
+    const spell = r.modifiers.find((m) => m.side);
+    if (spell?.side) drawAura(ctx, p.x, p.y, radius * 3.2, spell.side, opts.now + p.x);
+    const feeds = contribution(world, r);
+    if (feeds > 0) {
+      ctx.strokeStyle = `${SIDE_COLOR[world.player.side].glow}${0.35 + feeds * 0.5})`;
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      ctx.arc(p.x, p.y, radius + 2.5, 0, Math.PI * 2);
+      ctx.stroke();
+    }
     ctx.fillStyle = JOB_COLOR[r.jobId] ?? '#ccc';
     ctx.strokeStyle = 'rgba(0,0,0,0.7)';
     ctx.lineWidth = 1;
@@ -162,6 +209,16 @@ function drawResidents(ctx: CanvasRenderingContext2D, world: World, cam: Camera,
     const mark = { id: r.id, x: p.x, y: p.y, r: radius };
     marks.push(mark);
     if (r.id === opts.selectedId) selected = mark;
+  }
+  for (const m of marks) {
+    if (!opts.targetIds.includes(m.id)) continue;
+    ctx.strokeStyle = SIDE_COLOR[world.player.side].main;
+    ctx.lineWidth = 2.5;
+    ctx.setLineDash([4, 3]);
+    ctx.beginPath();
+    ctx.arc(m.x, m.y, m.r + 7, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.setLineDash([]);
   }
   if (selected) {
     ctx.strokeStyle = '#ffd84d';

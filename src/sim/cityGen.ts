@@ -7,6 +7,7 @@ import {
   type BuildingType,
   type Floor,
   type Rect,
+  type Side,
   type TileMap,
   type World,
   setTile,
@@ -52,7 +53,9 @@ export function lotOrigin(bx: number, by: number): { x: number; y: number } {
   };
 }
 
-export function generateWorld(seed: number): World {
+export const START_POWER = 30;
+
+export function generateWorld(seed: number, side: Side = 'god'): World {
   const rng = new Rng(seed);
   const map = buildMap();
 
@@ -75,7 +78,11 @@ export function generateWorld(seed: number): World {
   /** The city wakes up at 06:00 on day 1. */
   const time = 6 * 60;
   const residents = generateResidents(buildings, rng, time, RESIDENT_COUNT);
-  return { time, seed, rngState: rng.getState(), map, buildings, residents };
+  return {
+    time, seed, rngState: rng.getState(), map, buildings, residents,
+    events: [],
+    player: { side, power: START_POWER, cooldowns: {} },
+  };
 }
 
 function buildMap(): TileMap {

@@ -29,6 +29,7 @@ export const ACTION_ICON: Record<ActionType, string> = {
   shop: '🛍',
   relax: '📺',
   stroll: '🌳',
+  steal: '🤫',
 };
 
 /** 0 in daylight, up to ~0.62 at night, with dusk and dawn ramps. */

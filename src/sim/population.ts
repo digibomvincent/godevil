@@ -76,8 +76,9 @@ export function generateResidents(
       homeRoomId: home.room.id,
       needs: { hunger: need(45, 70), energy: need(55, 80), social: need(50, 90), safety: 100, fun: need(50, 90) },
       traits: { diligence: trait(), kindness: trait(), courage: trait(), faith: trait(), desire: trait() },
-      mood: { happiness: need(50, 75), stress: need(15, 40), hope: need(40, 65), anxiety: need(15, 40) },
+      mood: { happiness: need(50, 75), stress: need(15, 40), hope: need(25, 55), anxiety: need(15, 40), desire: need(20, 50) },
       money: job.id === 'student' ? rng.int(300, 900) : rng.int(1500, 6000),
+      wageFactor: 1,
       relations: {},
       location: { kind: 'building', buildingId: home.building.id, floor: home.floor, roomId: home.room.id },
       action: {

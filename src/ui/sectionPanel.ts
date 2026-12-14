@@ -1,4 +1,5 @@
 import { FLOOR_H, type FigureMark, drawSection, floorTop, sectionHeight } from '../render/sectionView';
+import { Effects, TextStack, drawBurst, drawFloatText } from '../render/fx';
 import type { Building, World } from '../sim/world';
 
 const TYPE_LABEL: Record<string, string> = {
@@ -90,7 +91,7 @@ export class SectionPanel {
     }
   }
 
-  draw(world: World, selectedId: string | null): void {
+  draw(world: World, selectedId: string | null, fx: Effects, targetIds: string[]): void {
     if (!this.buildingId) return;
     const b = world.buildings[this.buildingId];
     if (
@@ -111,6 +112,30 @@ export class SectionPanel {
       this.ctx, world, b, this.scroller.clientWidth / zoom, selectedId,
       top - FLOOR_H, top + this.scroller.clientHeight / zoom + FLOOR_H, performance.now() / 1000, pad / zoom,
     ).map((m) => ({ id: m.id, x: m.x * zoom, y: m.y * zoom, r: m.r * zoom }));
+
+    // Spell feedback and target rings over the cutaway, in CSS pixels.
+    this.ctx.setTransform(devicePixelRatio, 0, 0, devicePixelRatio, 0, 0);
+    const now = performance.now() / 1000;
+    const stack = new TextStack();
+    for (const f of fx.list) {
+      const m = f.residentId && this.marks.find((mk) => mk.id === f.residentId);
+      if (!m) continue;
+      if (!Effects.started(f, now)) continue;
+      const p = Effects.progress(f, now);
+      if (f.kind === 'burst') drawBurst(this.ctx, m.x, m.y - 10, f.side, p, 1.2);
+      else if (f.kind === 'text') drawFloatText(this.ctx, m.x, stack.place(m.x, m.y - (f.residentId === selectedId ? 86 : 30)), f.text ?? '', f.side, p);
+    }
+    for (const id of targetIds) {
+      const m = this.marks.find((mk) => mk.id === id);
+      if (!m) continue;
+      this.ctx.strokeStyle = world.player.side === 'god' ? '#ffd75e' : '#b04dff';
+      this.ctx.lineWidth = 2.5;
+      this.ctx.setLineDash([4, 3]);
+      this.ctx.beginPath();
+      this.ctx.arc(m.x, m.y - 6, 22, 0, Math.PI * 2);
+      this.ctx.stroke();
+      this.ctx.setLineDash([]);
+    }
   }
 
   /**

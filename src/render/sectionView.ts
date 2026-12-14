@@ -1,4 +1,5 @@
 import roomData from '../data/rooms.json';
+import { contribution } from '../sim/systems/power';
 import { hourOf } from '../sim/time';
 import type { ActionType, Building, Resident, World } from '../sim/world';
 import { type Ctx, rect, rrect, shade } from './cutaway/draw';
@@ -6,6 +7,7 @@ import { MATERIAL, drawAwning, drawRoof, drawShell, drawSky, drawSkyline, drawSt
 import { type Pose, drawFigure, lookOf } from './cutaway/figure';
 import { planPark } from './cutaway/park';
 import { type RoomBox, type RoomPlan, type Spot, planRoom, wants } from './cutaway/rooms';
+import { SIDE_COLOR, drawAura } from './fx';
 import { ACTION_ICON, darkness, hash } from './style';
 
 const ROOM_NAMES = roomData as Record<string, { name: string }>;
@@ -43,7 +45,7 @@ interface Placed {
 /**
  * Side-on cutaway of one building: furnished rooms floor by floor, everyone inside
  * at a spot that suits what they are doing, lit according to the time of day.
- * Only rows inside [viewTop, viewBottom] are painted.
+ * Only rows inside [viewTop, viewBottom] (building coordinates, pad excluded) are painted.
  */
 export function drawSection(
   ctx: Ctx,
@@ -68,8 +70,6 @@ export function drawSection(
   drawSky(ctx, width, height + pad, hour, dark, b.id);
   ctx.save();
   ctx.translate(0, pad);
-  viewTop -= pad;
-  viewBottom -= pad;
   drawSkyline(ctx, width, ROOF + (park ? PARK_H - 40 : 20), hour, dark, b.id);
 
   const inside = new Map<string, Resident[]>();
@@ -87,7 +87,7 @@ export function drawSection(
   if (park) {
     const room = b.floors[0].rooms[0];
     const plan = planPark(b.id, x0, x1, groundY, dark, t);
-    paintRoom(ctx, plan, inside.get(room.id) ?? [], t, marks, bubbles);
+    paintRoom(ctx, world, plan, inside.get(room.id) ?? [], t, marks, bubbles);
     if (dark > 0.05) rect(ctx, 0, -pad, width, groundY + 6 + pad, `rgba(8,12,34,${dark * 0.55})`);
   } else {
     const top = ROOF;
@@ -125,7 +125,7 @@ export function drawSection(
         ctx.rect(x, roomTop, w, floorY - roomTop + 2);
         ctx.clip();
         if (!plan.open) paintInterior(ctx, b, box, plan, hour);
-        paintRoom(ctx, plan, people, t, marks, bubbles);
+        paintRoom(ctx, world, plan, people, t, marks, bubbles);
         paintLight(ctx, box, plan);
         label(ctx, ROOM_NAMES[room.purpose]?.name ?? room.purpose, x + 5, roomTop + 4, dark, awake || !!plan.open);
         ctx.restore();
@@ -219,6 +219,7 @@ function paintInterior(ctx: Ctx, b: Building, box: RoomBox, plan: RoomPlan, hour
 
 function paintRoom(
   ctx: Ctx,
+  world: World,
   plan: RoomPlan,
   people: Resident[],
   t: number,
@@ -237,8 +238,11 @@ function paintRoom(
       facing = Math.cos(t * 0.7 + phase) >= 0 ? 1 : -1;
       pose = 'walk';
     }
+    const spell = r.modifiers.find((m) => m.side);
+    if (spell?.side) drawAura(ctx, x, spot.y - (pose === 'lie' ? 6 : 16), 26, spell.side, t + phase);
     const head = drawFigure(ctx, lookOf(r), pose, x, spot.y, facing, t, phase);
     marks.push({ id: r.id, x: head.hx, y: head.hy + 10, r: 14 });
+    sparkles(ctx, head.hx, head.hy, contribution(world, r), world.player.side, t, phase);
     bubbles.push({ r, x: head.hx, y: head.hy });
   }
   plan.front(ctx);
@@ -348,4 +352,19 @@ function bubble(ctx: Ctx, r: Resident, x: number, y: number, selected: boolean, 
   ctx.textBaseline = 'middle';
   ctx.fillStyle = '#000';
   ctx.fillText(icon, x, by - 1.5);
+}
+
+/** Motes rising from someone who is feeding the player's side (more when they feed more). */
+function sparkles(ctx: Ctx, x: number, y: number, amount: number, side: 'god' | 'demon', t: number, phase: number): void {
+  if (amount <= 0) return;
+  const n = 1 + Math.round(amount * 3);
+  const c = SIDE_COLOR[side];
+  for (let i = 0; i < n; i++) {
+    const p = (t * 0.45 + i / n + phase) % 1;
+    const dx = Math.sin(p * 6 + i * 2 + phase) * 5;
+    ctx.fillStyle = `${c.glow}${(1 - p) * 0.9})`;
+    ctx.beginPath();
+    ctx.arc(x + dx, y - 8 - p * 26, side === 'god' ? 1.6 : 2.2, 0, Math.PI * 2);
+    ctx.fill();
+  }
 }

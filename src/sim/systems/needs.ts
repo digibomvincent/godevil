@@ -1,7 +1,7 @@
 import { ACTIONS } from '../actions';
 import { jobOf, shiftMinutes } from '../jobs';
 import { hourOf, inHours } from '../time';
-import { type Needs, type Resident, type World, clamp } from '../world';
+import { type ActionType, type Mood, type Needs, type Resident, type World, clamp } from '../world';
 
 /** Passive drain per minute while awake. */
 const DECAY: Needs = { hunger: 0.12, energy: 0.05, social: 0.04, safety: 0, fun: 0.05 };
@@ -27,23 +27,16 @@ export function updateNeeds(world: World, r: Resident): void {
     for (const [k, v] of Object.entries(ACTIONS[doing].perMinute) as [keyof Needs, number][]) n[k] += v;
     if (doing === 'work') {
       const job = jobOf(r.jobId);
-      r.money += job.wage / Math.max(1, shiftMinutes(job));
+      let boost = 1;
+      for (const mod of r.modifiers) if (mod.workBoost) boost = Math.max(boost, mod.workBoost);
+      r.money += (job.wage * r.wageFactor * boost) / Math.max(1, shiftMinutes(job));
     }
   }
 
   for (const k of Object.keys(n) as (keyof Needs)[]) n[k] = clamp(n[k]);
 
-  // Mood: light-touch for now; spells will hook in here in M2.
-  const m = r.mood;
-  const lowest = Math.min(n.hunger, n.energy, n.social, n.fun);
-  const avg = (n.hunger + n.energy + n.social + n.fun + n.safety) / 5;
-  if (doing === 'work') m.stress += 0.04;
-  if (lowest < 20) m.stress += 0.08;
-  if (doing === 'sleep' || doing === 'relax' || doing === 'stroll' || doing === 'socialize') m.stress -= 0.06;
-  m.happiness += (avg - m.stress * 0.3 - m.happiness) * 0.01;
-  m.anxiety += ((r.money < 300 ? 70 : 20) - m.anxiety) * 0.004;
-  m.hope += (m.happiness - m.hope) * 0.002;
-  for (const k of Object.keys(m) as (keyof typeof m)[]) m[k] = clamp(m[k]);
+  updateMood(r, doing);
+  r.modifiers = r.modifiers.filter((m) => m.expiresAt > world.time);
 }
 
 /** Midnight: rent out, allowances in. */
@@ -52,4 +45,38 @@ export function dailyEconomy(world: World): void {
     r.money += jobOf(r.jobId).daily;
     r.money -= 40;
   }
+}
+
+/**
+ * Mood drifts toward targets set by needs, money and personality.
+ * - Hope is low by default and jumps when life gets better for someone who was struggling
+ *   (relief, gratitude). A comfortable city stops hoping, which starves gods.
+ * - Anxiety tracks money worries and stress; desire tracks personality and boredom.
+ */
+function updateMood(r: Resident, doing: ActionType | null): void {
+  const n = r.needs;
+  const m = r.mood;
+  const lowest = Math.min(n.hunger, n.energy, n.social, n.fun);
+  const avg = (n.hunger + n.energy + n.social + n.fun + n.safety) / 5;
+
+  if (doing === 'work') m.stress += 0.04;
+  if (lowest < 20) m.stress += 0.08;
+  if (doing === 'sleep' || doing === 'relax' || doing === 'stroll' || doing === 'socialize') m.stress -= 0.06;
+
+  const before = m.happiness;
+  m.happiness += (avg - m.stress * 0.3 - m.happiness) * 0.01;
+  const lift = m.happiness - before;
+  const struggling = m.stress > 35 || before < 55;
+  if (lift > 0 && struggling) m.hope += lift * 2.5;
+  m.hope += (36 + r.traits.faith * 22 - m.hope) * 0.0015;
+
+  const unemployed = r.jobId === 'unemployed' && r.age < 65;
+  const anxietyTarget =
+    10 + (r.money < 300 ? 45 : r.money < 1000 ? 20 : 0) + m.stress * 0.4 + (unemployed ? 15 : 0);
+  m.anxiety += (anxietyTarget - m.anxiety) * 0.004;
+
+  const desireTarget = 33 + r.traits.desire * 28 + (n.fun < 30 ? 15 : 0);
+  m.desire += (desireTarget - m.desire) * 0.003;
+
+  for (const k of Object.keys(m) as (keyof Mood)[]) m[k] = clamp(m[k]);
 }

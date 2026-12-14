@@ -1,0 +1,77 @@
+[
+  {
+    "id": "good_dream", "side": "god", "name": "好夢", "tier": "小", "cost": 5, "cooldown": 30, "target": "one",
+    "desc": "明早醒來心情 +30、壓力 −20、希望 +15",
+    "modifier": { "duration": 1440, "onWake": { "mood.happiness": 30, "mood.stress": -20, "mood.hope": 15 } },
+    "feedback": "今晚會做個好夢"
+  },
+  {
+    "id": "just_in_time", "side": "god", "name": "剛好趕上", "tier": "小", "cost": 8, "cooldown": 30, "target": "one",
+    "desc": "下一趟路程腳步加快一倍，希望 +10",
+    "add": { "mood.hope": 10, "mood.stress": -5 },
+    "modifier": { "duration": 240, "walkSpeed": 2 },
+    "feedback": "腳步輕快起來"
+  },
+  {
+    "id": "encounter", "side": "god", "name": "巧遇", "tier": "中", "cost": 20, "cooldown": 120, "target": "two",
+    "desc": "兩人行程交會一次，好感 +15、希望 +10",
+    "add": { "mood.hope": 10, "needs.social": 10 },
+    "relation": 15,
+    "special": "meet",
+    "feedback": "命運讓兩人相遇",
+    "event": { "drama": 5, "text": "{a}和{b}在{place}巧遇" }
+  },
+  {
+    "id": "inspiration", "side": "god", "name": "靈光一閃", "tier": "中", "cost": 25, "cooldown": 120, "target": "one",
+    "desc": "下一次上班薪水加倍，有機會升職加薪",
+    "add": { "mood.hope": 12, "mood.happiness": 8 },
+    "modifier": { "duration": 2880, "workBoost": 2, "promotionChance": 0.4 },
+    "feedback": "腦中靈光一閃！"
+  },
+  {
+    "id": "miracle", "side": "god", "name": "城市奇蹟", "tier": "大", "cost": 70, "cooldown": 1440, "target": "city",
+    "desc": "全城希望 +20、心情 +10，大事記留下一筆",
+    "add": { "mood.hope": 20, "mood.happiness": 10, "mood.stress": -10 },
+    "feedback": "奇蹟降臨",
+    "event": { "drama": 9, "text": "城市上空出現奇異的光，人們心中燃起希望" }
+  },
+  {
+    "id": "whisper", "side": "demon", "name": "低語", "tier": "小", "cost": 5, "cooldown": 30, "target": "one",
+    "desc": "慾望 +25，接下來半天更想順手牽羊",
+    "add": { "mood.desire": 25 },
+    "modifier": { "duration": 720, "actionBias": { "steal": 0.7 } },
+    "feedback": "耳邊響起低語"
+  },
+  {
+    "id": "bad_luck", "side": "demon", "name": "小倒楣", "tier": "小", "cost": 8, "cooldown": 30, "target": "one",
+    "desc": "手機壞、錢包掉、咖啡打翻其中之一，壓力 +15、焦慮 +10",
+    "add": { "mood.stress": 15, "mood.anxiety": 10, "mood.happiness": -8 },
+    "special": "mishap",
+    "feedback": "今天真倒楣"
+  },
+  {
+    "id": "rumor", "side": "demon", "name": "謠言", "tier": "中", "cost": 20, "cooldown": 120, "target": "one",
+    "desc": "散播他的負面消息：所有關係好感 −10，焦慮 +20，半天不想見人",
+    "add": { "mood.anxiety": 20, "needs.social": -20, "mood.happiness": -10 },
+    "modifier": { "duration": 720, "actionBias": { "socialize": -0.6 } },
+    "special": "rumor",
+    "feedback": "流言四起",
+    "event": { "drama": 5, "text": "城裡開始流傳關於{a}的謠言" }
+  },
+  {
+    "id": "discord", "side": "demon", "name": "挑撥", "tier": "中", "cost": 25, "cooldown": 120, "target": "two",
+    "desc": "兩人好感 −30，壓力與焦慮上升；在同一處時當場吵架",
+    "add": { "mood.stress": 15, "mood.anxiety": 10, "mood.desire": 10 },
+    "relation": -30,
+    "special": "argue",
+    "feedback": "心生嫌隙"
+  },
+  {
+    "id": "black_monday", "side": "demon", "name": "黑色星期一", "tier": "大", "cost": 70, "cooldown": 1440, "target": "city",
+    "desc": "股市下跌：全城焦慮 +20，有存款的人損失一成，部分上班族與店員失業",
+    "add": { "mood.anxiety": 20, "mood.stress": 10, "mood.happiness": -10 },
+    "special": "layoffs",
+    "feedback": "股市崩盤",
+    "event": { "drama": 9, "text": "股市暴跌，城裡人心惶惶" }
+  }
+]

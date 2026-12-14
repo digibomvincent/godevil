@@ -623,7 +623,8 @@ export function wants(action: ActionType | 'transit'): SpotKind[] {
     case 'work': return ['work', 'sit', 'stand'];
     case 'relax': return ['relax', 'sit', 'stand'];
     case 'socialize': return ['social', 'eat', 'sit', 'stand'];
-    case 'shop': return ['browse', 'stand'];
+    case 'shop':
+    case 'steal': return ['browse', 'stand'];
     case 'stroll': return ['walk', 'stand'];
     case 'transit': return ['walk', 'stand'];
   }

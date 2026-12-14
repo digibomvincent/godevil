@@ -82,29 +82,56 @@ export class SectionPanel {
 
   /** Scroll so a floor is visible. */
   reveal(b: Building, level: number): void {
-    const top = floorTop(b, level);
+    const { zoom, pad } = this.geometry(b);
+    const top = floorTop(b, level) * zoom + pad;
     const view = this.scroller;
-    if (top < view.scrollTop || top + FLOOR_H > view.scrollTop + view.clientHeight) {
-      view.scrollTop = top - view.clientHeight / 2 + FLOOR_H / 2;
+    if (top < view.scrollTop || top + FLOOR_H * zoom > view.scrollTop + view.clientHeight) {
+      view.scrollTop = top - view.clientHeight / 2 + (FLOOR_H * zoom) / 2;
     }
   }
 
   draw(world: World, selectedId: string | null): void {
     if (!this.buildingId) return;
     const b = world.buildings[this.buildingId];
-    if (this.canvas.width !== Math.round(this.scroller.clientWidth * devicePixelRatio)) this.resizeCanvas(b);
+    if (
+      this.canvas.width !== Math.round(this.scroller.clientWidth * devicePixelRatio) ||
+      this.canvas.height !== Math.round(this.contentHeight(b) * devicePixelRatio)
+    ) {
+      this.resizeCanvas(b);
+    }
     const people = Object.values(world.residents).filter(
       (r) => r.location.kind === 'building' && r.location.buildingId === b.id,
     ).length;
     const floors = b.type === 'park' ? '' : `${b.floors.length} 層 · `;
     this.sub.textContent = `${TYPE_LABEL[b.type]} · ${floors}現在 ${people} 人`;
-    this.ctx.setTransform(devicePixelRatio, 0, 0, devicePixelRatio, 0, 0);
-    this.marks = drawSection(this.ctx, world, b, this.scroller.clientWidth, selectedId);
+    const { zoom, pad } = this.geometry(b);
+    const top = (this.scroller.scrollTop - pad) / zoom;
+    this.ctx.setTransform(devicePixelRatio * zoom, 0, 0, devicePixelRatio * zoom, 0, 0);
+    this.marks = drawSection(
+      this.ctx, world, b, this.scroller.clientWidth / zoom, selectedId,
+      top - FLOOR_H, top + this.scroller.clientHeight / zoom + FLOOR_H, performance.now() / 1000, pad / zoom,
+    ).map((m) => ({ id: m.id, x: m.x * zoom, y: m.y * zoom, r: m.r * zoom }));
+  }
+
+  /**
+   * Short buildings are drawn larger (up to 1.7×) so they fill the panel; any height still
+   * left over becomes sky above the building, so the street always sits at the bottom.
+   */
+  private geometry(b: Building): { zoom: number; pad: number } {
+    const h = sectionHeight(b);
+    const viewH = this.scroller.clientHeight;
+    const zoom = Math.max(1, Math.min(1.7, viewH / h, this.scroller.clientWidth / 300));
+    return { zoom, pad: Math.max(0, viewH - h * zoom) };
+  }
+
+  private contentHeight(b: Building): number {
+    const { zoom, pad } = this.geometry(b);
+    return Math.round(sectionHeight(b) * zoom + pad);
   }
 
   private resizeCanvas(b: Building): void {
     const w = this.scroller.clientWidth;
-    const h = sectionHeight(b);
+    const h = this.contentHeight(b);
     this.canvas.width = Math.round(w * devicePixelRatio);
     this.canvas.height = Math.round(h * devicePixelRatio);
     this.canvas.style.width = `${w}px`;

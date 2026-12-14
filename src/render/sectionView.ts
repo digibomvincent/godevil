@@ -1,15 +1,22 @@
 import roomData from '../data/rooms.json';
 import { hourOf } from '../sim/time';
-import type { Building, Resident, Room, World } from '../sim/world';
-import { ACTION_ICON, BUILDING_COLOR, JOB_COLOR, darkness } from './style';
+import type { ActionType, Building, Resident, World } from '../sim/world';
+import { type Ctx, rect, rrect, shade } from './cutaway/draw';
+import { MATERIAL, drawAwning, drawRoof, drawShell, drawSky, drawSkyline, drawStreet, skyAt } from './cutaway/exterior';
+import { type Pose, drawFigure, lookOf } from './cutaway/figure';
+import { planPark } from './cutaway/park';
+import { type RoomBox, type RoomPlan, type Spot, planRoom, wants } from './cutaway/rooms';
+import { ACTION_ICON, darkness, hash } from './style';
 
 const ROOM_NAMES = roomData as Record<string, { name: string }>;
 
-export const FLOOR_H = 74;
-const ROOF = 22;
-const GROUND = 16;
-const GUTTER = 38;
-const PERSON_W = 22;
+export const FLOOR_H = 100;
+const SLAB = 7;
+const ROOF = 84;
+const STREET = 44;
+const GUTTER = 30;
+const SIDE = 8;
+const PARK_H = 150;
 
 export interface FigureMark {
   id: string;
@@ -19,7 +26,7 @@ export interface FigureMark {
 }
 
 export function sectionHeight(b: Building): number {
-  return ROOF + b.floors.length * FLOOR_H + GROUND;
+  return ROOF + (b.type === 'park' ? PARK_H : b.floors.length * FLOOR_H) + STREET;
 }
 
 /** Top y (in canvas px) of a floor row. */
@@ -28,171 +35,317 @@ export function floorTop(b: Building, level: number): number {
   return ROOF + (b.floors.length - 1 - idx) * FLOOR_H;
 }
 
+interface Placed {
+  r: Resident;
+  spot: Spot;
+}
+
 /**
- * Side-on cutaway of one building: floors bottom to top, rooms side by side,
- * everyone inside drawn in the room they are in.
+ * Side-on cutaway of one building: furnished rooms floor by floor, everyone inside
+ * at a spot that suits what they are doing, lit according to the time of day.
+ * Only rows inside [viewTop, viewBottom] are painted.
  */
 export function drawSection(
-  ctx: CanvasRenderingContext2D,
+  ctx: Ctx,
   world: World,
   b: Building,
   width: number,
   selectedId: string | null,
+  viewTop: number,
+  viewBottom: number,
+  t: number,
+  /** Extra sky above the building so short buildings sit at the bottom of the panel. */
+  pad = 0,
 ): FigureMark[] {
   const height = sectionHeight(b);
-  const dark = darkness(hourOf(world.time));
+  const hour = hourOf(world.time);
+  const dark = darkness(hour);
   const park = b.type === 'park';
+  const x0 = park ? 0 : GUTTER;
+  const x1 = park ? width : width - 8;
+  const groundY = height - STREET;
 
-  // Sky.
-  ctx.fillStyle = mix('#a9d4f5', '#141a33', dark / 0.62);
-  ctx.fillRect(0, 0, width, height);
-  // Ground.
-  ctx.fillStyle = park ? '#4e8a45' : '#5b5f69';
-  ctx.fillRect(0, height - GROUND, width, GROUND);
+  drawSky(ctx, width, height + pad, hour, dark, b.id);
+  ctx.save();
+  ctx.translate(0, pad);
+  viewTop -= pad;
+  viewBottom -= pad;
+  drawSkyline(ctx, width, ROOF + (park ? PARK_H - 40 : 20), hour, dark, b.id);
 
-  const byRoom = new Map<string, Resident[]>();
+  const inside = new Map<string, Resident[]>();
   for (const r of Object.values(world.residents)) {
     if (r.location.kind === 'building' && r.location.buildingId === b.id) {
-      const list = byRoom.get(r.location.roomId) ?? [];
+      const list = inside.get(r.location.roomId) ?? [];
       list.push(r);
-      byRoom.set(r.location.roomId, list);
+      inside.set(r.location.roomId, list);
     }
   }
 
-  const left = park ? 8 : GUTTER;
-  const right = width - 8;
   const marks: FigureMark[] = [];
+  const bubbles: { r: Resident; x: number; y: number }[] = [];
 
-  // Building shell.
-  if (!park) {
-    ctx.fillStyle = BUILDING_COLOR[b.type];
-    ctx.fillRect(left - 4, ROOF - 6, right - left + 8, b.floors.length * FLOOR_H + 6);
-  }
+  if (park) {
+    const room = b.floors[0].rooms[0];
+    const plan = planPark(b.id, x0, x1, groundY, dark, t);
+    paintRoom(ctx, plan, inside.get(room.id) ?? [], t, marks, bubbles);
+    if (dark > 0.05) rect(ctx, 0, -pad, width, groundY + 6 + pad, `rgba(8,12,34,${dark * 0.55})`);
+  } else {
+    const top = ROOF;
+    const topFloor = b.floors[b.floors.length - 1];
+    const openTop = topFloor.rooms.every((r) => r.purpose === 'rooftop');
+    const shellTop = openTop ? floorTop(b, topFloor.level) + FLOOR_H - SLAB : top;
+    drawShell(ctx, b, x0, x1, shellTop, groundY);
 
-  for (const f of b.floors) {
-    const top = floorTop(b, f.level);
-    const bottom = top + FLOOR_H;
-    if (!park) {
-      ctx.fillStyle = '#e8e8e8';
-      ctx.font = '12px system-ui, sans-serif';
-      ctx.textAlign = 'right';
-      ctx.textBaseline = 'middle';
-      ctx.fillStyle = dark > 0.3 ? '#cfd3dc' : '#2b2f38';
-      ctx.fillText(`${f.level}F`, GUTTER - 8, top + FLOOR_H / 2);
-    }
-
-    const weights = f.rooms.map((room) => Math.sqrt(room.capacity));
-    const total = weights.reduce((a, c) => a + c, 0);
-    let x = left;
-    f.rooms.forEach((room, i) => {
-      const w = ((right - left) * weights[i]) / total;
-      const people = byRoom.get(room.id) ?? [];
-      drawRoom(ctx, room, x, top, w, FLOOR_H, people.length > 0, dark, park);
-      people.forEach((r, j) => {
-        const perRow = Math.max(1, Math.floor((w - 10) / PERSON_W));
-        if (j >= perRow * 2) {
-          if (j === perRow * 2) {
-            ctx.fillStyle = '#222';
-            ctx.font = '11px system-ui, sans-serif';
-            ctx.textAlign = 'right';
-            ctx.fillText(`+${people.length - j}`, x + w - 4, top + 14);
-          }
-          return;
+    for (const f of b.floors) {
+      const ft = floorTop(b, f.level);
+      if (ft + FLOOR_H < viewTop || ft > viewBottom) continue;
+      const roomTop = ft;
+      const floorY = ft + FLOOR_H - SLAB;
+      const inner0 = x0 + SIDE;
+      const inner1 = x1 - SIDE;
+      const weights = f.rooms.map((room) => Math.sqrt(room.capacity));
+      const total = weights.reduce((a, c) => a + c, 0);
+      let x = inner0;
+      f.rooms.forEach((room, i) => {
+        const w = ((inner1 - inner0) * weights[i]) / total;
+        const people = inside.get(room.id) ?? [];
+        const doing = new Set<ActionType>();
+        let awake = false;
+        for (const p of people) {
+          if (p.action && p.action.startedAt >= 0) doing.add(p.action.type);
+          if (!(p.action?.type === 'sleep' && p.action.startedAt >= 0)) awake = true;
         }
-        const row = Math.floor(j / perRow);
-        const px = x + 14 + (j % perRow) * PERSON_W + row * (PERSON_W / 2);
-        const py = bottom - 4 - row * 20;
-        marks.push(drawPerson(ctx, r, px, py, r.id === selectedId, row === 0));
+        const box: RoomBox = {
+          x, w, top: roomTop, floor: floorY, buildingType: b.type, buildingFloors: b.floors.length,
+          level: f.level, id: room.id, dark, lit: awake, doing, t,
+        };
+        const plan = planRoom(room.purpose, box, f.level === b.floors[0].level);
+        ctx.save();
+        ctx.beginPath();
+        ctx.rect(x, roomTop, w, floorY - roomTop + 2);
+        ctx.clip();
+        if (!plan.open) paintInterior(ctx, b, box, plan, hour);
+        paintRoom(ctx, plan, people, t, marks, bubbles);
+        paintLight(ctx, box, plan);
+        label(ctx, ROOM_NAMES[room.purpose]?.name ?? room.purpose, x + 5, roomTop + 4, dark, awake || !!plan.open);
+        ctx.restore();
+        if (i > 0 && !plan.open) rect(ctx, x - 1.5, roomTop, 3, floorY - roomTop, shade(MATERIAL[b.type].shell, -0.1));
+        x += w;
       });
-      x += w;
-    });
-
-    // Floor slab.
-    if (!park) {
-      ctx.fillStyle = '#3a3a40';
-      ctx.fillRect(left - 4, bottom - 3, right - left + 8, 3);
+      // Slab edge highlight and floor number.
+      rect(ctx, x0, floorY, x1 - x0, 2, shade(MATERIAL[b.type].shell, 0.25));
+      floorTag(ctx, `${f.level}F`, GUTTER / 2, roomTop + FLOOR_H / 2 - 4);
     }
+    drawRoof(ctx, b, x0, x1, openTop ? floorTop(b, topFloor.level) + FLOOR_H - SLAB : top, dark, t);
+    drawAwning(ctx, b, x0 - 4, x1 + 4, floorTop(b, b.floors[0].level) - 2);
   }
+
+  drawStreet(ctx, width, groundY, STREET, dark, t);
+
+  // Speech/thought bubbles and the selection marker go on top of everything.
+  for (const { r, x, y } of bubbles) bubble(ctx, r, x, y, r.id === selectedId, t);
+  const sel = marks.find((m) => m.id === selectedId);
+  if (sel) {
+    const r = world.residents[sel.id];
+    const bob = Math.sin(t * 4) * 2;
+    ctx.fillStyle = '#ffd84d';
+    ctx.beginPath();
+    ctx.moveTo(sel.x - 6, sel.y - 40 + bob);
+    ctx.lineTo(sel.x + 6, sel.y - 40 + bob);
+    ctx.lineTo(sel.x, sel.y - 32 + bob);
+    ctx.closePath();
+    ctx.fill();
+    nameTag(ctx, r.name, sel.x, sel.y - 46 + bob);
+  }
+  ctx.restore();
+  for (const m of marks) m.y += pad;
   return marks;
 }
 
-function drawRoom(
-  ctx: CanvasRenderingContext2D,
-  room: Room,
-  x: number,
-  y: number,
-  w: number,
-  h: number,
-  occupied: boolean,
-  dark: number,
-  park: boolean,
-): void {
-  if (park) {
-    ctx.fillStyle = 'rgba(111,174,95,0.35)';
-    ctx.fillRect(x, y, w, h);
-  } else {
-    const dayFill = '#f6f1e7';
-    const nightFill = occupied ? '#f3d58f' : '#3b3f52';
-    ctx.fillStyle = mix(dayFill, nightFill, dark / 0.62);
-    ctx.fillRect(x + 2, y + 3, w - 4, h - 6);
-    ctx.strokeStyle = 'rgba(0,0,0,0.25)';
-    ctx.lineWidth = 1;
-    ctx.strokeRect(x + 2.5, y + 3.5, w - 5, h - 7);
+function paintInterior(ctx: Ctx, b: Building, box: RoomBox, plan: RoomPlan, hour: number): void {
+  const m = MATERIAL[b.type];
+  const { x, w, top, floor } = box;
+  const g = ctx.createLinearGradient(0, top, 0, floor);
+  g.addColorStop(0, shade(m.wall, -0.06));
+  g.addColorStop(1, m.wall);
+  ctx.fillStyle = g;
+  ctx.fillRect(x, top, w, floor - top);
+  if (b.type === 'apartment' || b.type === 'restaurant') {
+    rect(ctx, x, floor - 22, w, 22, shade(m.trim, -0.05));
+    rect(ctx, x, floor - 23, w, 1.5, shade(m.trim, -0.25));
   }
-  ctx.font = '11px system-ui, sans-serif';
+  // Ceiling band and floor surface.
+  rect(ctx, x, top, w, 3, shade(m.wall, -0.18));
+  rect(ctx, x, floor - 3, w, 3, m.floor);
+
+  if (plan.window && w > 44) {
+    const ww = Math.min(30, w * 0.3);
+    const wx = x + w * 0.62 - ww / 2;
+    const wy = top + 14;
+    const wh = 30;
+    const sky = skyAt(hour);
+    const sg = ctx.createLinearGradient(0, wy, 0, wy + wh);
+    sg.addColorStop(0, sky.top);
+    sg.addColorStop(1, sky.bottom);
+    ctx.fillStyle = sg;
+    ctx.fillRect(wx, wy, ww, wh);
+    rect(ctx, wx, wy + wh / 2 - 0.5, ww, 1.5, '#f4f4f4');
+    rect(ctx, wx + ww / 2 - 0.5, wy, 1.5, wh, '#f4f4f4');
+    ctx.strokeStyle = '#f4f4f4';
+    ctx.lineWidth = 2;
+    ctx.strokeRect(wx, wy, ww, wh);
+    if (plan.window === 'curtain') {
+      const c = ['#d36b5e', '#6f97c9', '#d8a64b', '#8aa86a'][hash(box.id) % 4];
+      rect(ctx, wx - 5, wy - 3, 6, wh + 8, c);
+      rect(ctx, wx + ww - 1, wy - 3, 6, wh + 8, c);
+      rect(ctx, wx - 7, wy - 4, ww + 14, 2, '#6b4a33');
+    } else if (plan.window === 'blinds') {
+      for (let y = wy + 3; y < wy + wh * 0.55; y += 3) rect(ctx, wx, y, ww, 1.4, 'rgba(235,235,235,0.9)');
+    }
+  }
+
+  // Ceiling lamp.
+  const lx = x + w / 2;
+  rect(ctx, lx - 0.5, top + 3, 1, 6, '#555');
+  ctx.fillStyle = box.lit && box.dark > 0.05 ? '#ffe3a3' : '#c9c4ba';
+  ctx.beginPath();
+  ctx.moveTo(lx - 5, top + 13);
+  ctx.lineTo(lx + 5, top + 13);
+  ctx.lineTo(lx + 3, top + 9);
+  ctx.lineTo(lx - 3, top + 9);
+  ctx.closePath();
+  ctx.fill();
+}
+
+function paintRoom(
+  ctx: Ctx,
+  plan: RoomPlan,
+  people: Resident[],
+  t: number,
+  marks: FigureMark[],
+  bubbles: { r: Resident; x: number; y: number }[],
+): void {
+  plan.back(ctx);
+  for (const { r, spot } of assign(plan, people)) {
+    const phase = (hash(r.id) % 628) / 100;
+    let x = spot.x;
+    let facing = spot.facing;
+    let pose: Pose = spot.pose;
+    if (spot.pace) {
+      const s = Math.sin(t * 0.7 + phase);
+      x += s * spot.pace;
+      facing = Math.cos(t * 0.7 + phase) >= 0 ? 1 : -1;
+      pose = 'walk';
+    }
+    const head = drawFigure(ctx, lookOf(r), pose, x, spot.y, facing, t, phase);
+    marks.push({ id: r.id, x: head.hx, y: head.hy + 10, r: 14 });
+    bubbles.push({ r, x: head.hx, y: head.hy });
+  }
+  plan.front(ctx);
+}
+
+/** Give each person a free spot that suits their activity (stable by id). */
+function assign(plan: RoomPlan, people: Resident[]): Placed[] {
+  const taken = new Set<Spot>();
+  const out: Placed[] = [];
+  const sorted = [...people].sort((a, b) => (a.id < b.id ? -1 : 1));
+  for (const r of sorted) {
+    const activity = !r.action || r.action.startedAt < 0 ? 'transit' : r.action.type;
+    let spot: Spot | undefined;
+    for (const kind of wants(activity)) {
+      spot = plan.spots[kind]?.find((s) => !taken.has(s));
+      if (spot) break;
+    }
+    if (!spot) {
+      const any = Object.values(plan.spots).flat().filter((s): s is Spot => !!s);
+      const base = any[hash(r.id) % Math.max(1, any.length)];
+      spot = base ? { ...base, x: base.x + ((hash(r.id, 'x') % 15) - 7), pose: 'stand', pace: undefined } : { x: 20, y: 0, pose: 'stand', facing: 1 };
+    }
+    taken.add(spot);
+    out.push({ r, spot });
+  }
+  return out;
+}
+
+/** Night lighting: warm lamp glow where people are awake, deep blue where it is dark. */
+function paintLight(ctx: Ctx, box: RoomBox, plan: RoomPlan): void {
+  const { x, w, top, floor, dark } = box;
+  if (dark <= 0.02) return;
+  if (plan.open) {
+    rect(ctx, x, top, w, floor - top, `rgba(8,12,34,${dark * 0.75})`);
+    return;
+  }
+  if (!box.lit) {
+    rect(ctx, x, top, w, floor - top, `rgba(10,14,38,${Math.min(0.78, dark * 1.2)})`);
+    return;
+  }
+  rect(ctx, x, top, w, floor - top, `rgba(40,22,8,${dark * 0.22})`);
+  const g = ctx.createRadialGradient(x + w / 2, top + 14, 3, x + w / 2, top + 30, Math.max(w, 70));
+  g.addColorStop(0, `rgba(255,214,150,${0.55 * (dark / 0.62)})`);
+  g.addColorStop(1, 'rgba(255,214,150,0)');
+  ctx.save();
+  ctx.globalCompositeOperation = 'lighter';
+  ctx.fillStyle = g;
+  ctx.fillRect(x, top, w, floor - top);
+  ctx.restore();
+}
+
+function label(ctx: Ctx, text: string, x: number, y: number, dark: number, bright: boolean): void {
+  ctx.font = '10px system-ui, "PingFang TC", "Noto Sans TC", sans-serif';
   ctx.textAlign = 'left';
   ctx.textBaseline = 'top';
-  ctx.fillStyle = park || (dark > 0.3 && !occupied) ? 'rgba(255,255,255,0.75)' : 'rgba(0,0,0,0.55)';
-  ctx.fillText(ROOM_NAMES[room.purpose]?.name ?? room.purpose, x + 7, y + 7);
+  ctx.fillStyle = dark > 0.3 && !bright ? 'rgba(255,255,255,0.35)' : 'rgba(0,0,0,0.35)';
+  ctx.fillText(text, x, y);
 }
 
-/** Small round-headed figure; (x, y) is the feet. */
-function drawPerson(
-  ctx: CanvasRenderingContext2D,
-  r: Resident,
-  x: number,
-  y: number,
-  selected: boolean,
-  showIcon: boolean,
-): FigureMark {
-  const color = JOB_COLOR[r.jobId] ?? '#ccc';
-  const lying = r.action?.type === 'sleep' && r.action.startedAt >= 0;
-  ctx.fillStyle = color;
-  ctx.strokeStyle = selected ? '#ffd84d' : 'rgba(0,0,0,0.6)';
-  ctx.lineWidth = selected ? 2.5 : 1;
-  let headY: number;
-  if (lying) {
-    ctx.fillRect(x - 8, y - 7, 15, 6);
-    ctx.strokeRect(x - 8, y - 7, 15, 6);
-    headY = y - 4;
-    ctx.beginPath();
-    ctx.arc(x - 11, headY, 4.5, 0, Math.PI * 2);
-  } else {
-    ctx.fillRect(x - 4.5, y - 15, 9, 14);
-    ctx.strokeRect(x - 4.5, y - 15, 9, 14);
-    headY = y - 21;
-    ctx.beginPath();
-    ctx.arc(x, headY, 5, 0, Math.PI * 2);
+function floorTag(ctx: Ctx, text: string, cx: number, cy: number): void {
+  ctx.font = '600 10px system-ui, sans-serif';
+  const w = ctx.measureText(text).width + 8;
+  rrect(ctx, cx - w / 2, cy - 7, w, 14, 7, 'rgba(0,0,0,0.45)');
+  ctx.fillStyle = '#fff';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText(text, cx, cy);
+}
+
+function nameTag(ctx: Ctx, text: string, cx: number, cy: number): void {
+  ctx.font = '600 11px system-ui, "PingFang TC", "Noto Sans TC", sans-serif';
+  const w = ctx.measureText(text).width + 10;
+  rrect(ctx, cx - w / 2, cy - 9, w, 16, 8, '#ffd84d');
+  ctx.fillStyle = '#1b1b1b';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText(text, cx, cy);
+}
+
+/** Thought bubble with the current activity; sleepers get drifting z's. Shown now and then. */
+function bubble(ctx: Ctx, r: Resident, x: number, y: number, selected: boolean, t: number): void {
+  const a = r.action;
+  if (!a) return;
+  const phase = hash(r.id) % 97;
+  if (a.type === 'sleep' && a.startedAt >= 0) {
+    ctx.font = 'bold 9px system-ui, sans-serif';
+    ctx.textAlign = 'left';
+    for (let i = 0; i < 2; i++) {
+      const p = (t * 0.4 + i / 2 + phase / 97) % 1;
+      ctx.fillStyle = `rgba(200,220,255,${1 - p})`;
+      ctx.fillText('z', x + 4 + p * 8, y - 6 - p * 14);
+    }
+    return;
   }
-  ctx.fillStyle = '#f1c9a5';
+  const cycle = (t + phase) % 9;
+  if (!selected && cycle > 3.2) return;
+  const icon = a.startedAt < 0 ? '🚶' : ACTION_ICON[a.type];
+  const by = y - 22;
+  rrect(ctx, x - 9, by - 9, 18, 15, 7, 'rgba(255,255,255,0.95)');
+  ctx.fillStyle = 'rgba(255,255,255,0.95)';
+  ctx.beginPath();
+  ctx.arc(x - 2, by + 9, 2, 0, Math.PI * 2);
+  ctx.arc(x - 4, by + 13, 1.2, 0, Math.PI * 2);
   ctx.fill();
-  ctx.stroke();
-
-  if (showIcon && r.action) {
-    const icon = r.action.startedAt < 0 ? '🚶' : ACTION_ICON[r.action.type];
-    ctx.font = '11px system-ui, "Apple Color Emoji", "Segoe UI Emoji", sans-serif';
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'bottom';
-    ctx.fillText(icon, x + (lying ? -6 : 0), headY - 6);
-  }
-  return { id: r.id, x, y: y - 12, r: 13 };
-}
-
-function mix(a: string, b: string, t: number): string {
-  const k = Math.max(0, Math.min(1, t));
-  const pa = parseInt(a.slice(1), 16);
-  const pb = parseInt(b.slice(1), 16);
-  const ch = (shift: number) =>
-    Math.round(((pa >> shift) & 255) * (1 - k) + ((pb >> shift) & 255) * k);
-  return `rgb(${ch(16)},${ch(8)},${ch(0)})`;
+  ctx.font = '10px system-ui, "Apple Color Emoji", "Segoe UI Emoji", "Noto Color Emoji", sans-serif';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillStyle = '#000';
+  ctx.fillText(icon, x, by - 1.5);
 }

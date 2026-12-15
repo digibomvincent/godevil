@@ -4,9 +4,12 @@ import { type ResidentMark, drawMap } from './render/mapView';
 import { mapPosition } from './render/positions';
 import { generateWorld } from './sim/cityGen';
 import { castSpell, chooseSide } from './sim/commands';
+import { DRAMA_CHRONICLE } from './sim/events';
 import { spellById } from './sim/spells';
 import { step } from './sim/tick';
-import type { Side, World } from './sim/world';
+import type { GameEvent, Side, World } from './sim/world';
+import { ChronicleView, stamp } from './ui/chronicle';
+import { Director, type Focus } from './ui/director';
 import { FollowCard } from './ui/followCard';
 import { Hud, SIDE_LABEL, type Speed } from './ui/hud';
 import { SectionPanel } from './ui/sectionPanel';
@@ -19,6 +22,8 @@ const ctx = canvas.getContext('2d')!;
 const hint = document.querySelector<HTMLDivElement>('#hint')!;
 const targetHint = document.querySelector<HTMLDivElement>('#targethint')!;
 const topbar = document.querySelector<HTMLDivElement>('#topbar')!;
+const caption = document.querySelector<HTMLDivElement>('#caption')!;
+const directorBtn = document.querySelector<HTMLButtonElement>('#director')!;
 
 const params = new URLSearchParams(location.search);
 let seed = Number(params.get('seed')) || Math.floor(Math.random() * 1e6);
@@ -37,6 +42,8 @@ let cameraLocked = false;
 /** Whether the open section panel was opened by following someone into a building. */
 let sectionFromFollow = false;
 let marks: ResidentMark[] = [];
+/** Where the camera is gliding to when it is not tracking anyone (a building, a street corner). */
+let panTarget: { x: number; y: number } | null = null;
 
 /** A spell waiting for its targets. */
 let targeting: { spellId: string; picked: string[] } | null = null;
@@ -45,9 +52,15 @@ let eventsSeen = 0;
 
 const hud = new Hud((s) => setSpeed(s));
 const toasts = new Toasts();
+const director = new Director();
 const card = new FollowCard(
   () => unfollow(),
   () => (cameraLocked = true),
+  (id) => follow(id),
+);
+const chronicle = new ChronicleView(
+  (e) => goToEvent(e),
+  () => placeTopbar(),
 );
 const panel = new SectionPanel(
   () => {
@@ -76,11 +89,18 @@ function fitView(): void {
 function placeTopbar(): void {
   const w = innerWidth - panel.coverWidth;
   const half = topbar.offsetWidth / 2;
-  const cardRight = followId ? 270 : 0;
-  const left = `${Math.max(w / 2, cardRight + half + 10)}px`;
+  const left = `${Math.max(w / 2, half + 10)}px`;
   topbar.style.left = left;
   targetHint.style.left = left;
-  document.querySelector<HTMLDivElement>('#spellbar')!.style.left = `${w / 2}px`;
+  // The spell bar and the director's caption sit clear of the chronicle in the bottom-left corner.
+  const spellbar = document.querySelector<HTMLDivElement>('#spellbar')!;
+  const chronRight = chronicle.collapsed ? 0 : 320;
+  const bottomLeft = `${Math.max(w / 2, chronRight + spellbar.offsetWidth / 2 + 10)}px`;
+  spellbar.style.left = bottomLeft;
+  caption.style.left = bottomLeft;
+  document.documentElement.style.setProperty('--chron', `${chronicle.height + 10}px`);
+  // Toasts stay over the map, not over the people in the cutaway.
+  document.querySelector<HTMLDivElement>('#toasts')!.style.right = `${panel.coverWidth + 14}px`;
 }
 
 function resize(): void {
@@ -95,6 +115,9 @@ function newCity(next: number): void {
   seed = next;
   world = generateWorld(seed);
   eventsSeen = 0;
+  director.reset();
+  chronicle.reset();
+  panTarget = null;
   cancelTargeting();
   unfollow();
   panel.close();
@@ -115,6 +138,7 @@ function startGame(side: Side): void {
 function follow(id: string): void {
   followId = id;
   cameraLocked = true;
+  panTarget = null;
 }
 
 function unfollow(): void {
@@ -130,6 +154,77 @@ function openBuilding(id: string): void {
   sectionFromFollow = false;
   fitView();
 }
+
+/** Show where an event happened: follow its main character, or go to the place. */
+function goToEvent(e: GameEvent): void {
+  const actor = e.actors.find((id) => world.residents[id]);
+  if (actor) return follow(actor);
+  unfollow();
+  const where = e.where;
+  if (where?.kind === 'building') {
+    const b = world.buildings[where.buildingId];
+    if (b.type !== 'park') openBuilding(b.id);
+    panTarget = { x: b.footprint.x + b.footprint.w / 2, y: b.footprint.y + b.footprint.h / 2 };
+  } else if (where?.kind === 'street') {
+    panTarget = { x: where.x + 0.5, y: where.y + 0.5 };
+  } else {
+    panel.close();
+    fitView();
+    cam.fit(world.map.width, world.map.height);
+  }
+}
+
+// --- Director mode: the camera picks what to watch until the player takes over. ---
+
+/** Input right after toggling (moving the mouse off the button) shouldn't pause the director at once. */
+let directorGraceUntil = 0;
+
+function toggleDirector(): void {
+  director.setEnabled(!director.enabled);
+  directorGraceUntil = performance.now() + 1500;
+  if (director.enabled) {
+    toasts.show('導演模式：鏡頭會自動帶你看城裡發生的事。動一下滑鼠或按鍵就交還控制，閒置 30 秒後繼續。', 'info', 5000);
+  } else {
+    caption.hidden = true;
+  }
+}
+
+function applyFocus(f: Focus): void {
+  if (f.kind === 'event') {
+    goToEvent(f.event);
+    caption.textContent = `🎬 ${stamp(f.event.time)}　${f.event.text}`;
+  } else {
+    follow(f.id);
+    caption.textContent = `🎬 ${world.residents[f.id].name}：${f.reason}`;
+  }
+}
+
+function updateDirector(nowMs: number): void {
+  const focus = director.update(world, nowMs);
+  if (focus) applyFocus(focus);
+  const wait = director.pausedFor(nowMs);
+  directorBtn.classList.toggle('on', director.enabled && wait === 0);
+  directorBtn.classList.toggle('paused', wait > 0);
+  directorBtn.textContent = wait > 0 ? `🎬 ${Math.ceil(wait / 1000)} 秒後繼續` : '🎬 導演';
+  caption.hidden = !director.enabled || wait > 0 || !director.focus;
+}
+
+directorBtn.addEventListener('click', () => toggleDirector());
+// Any input hands the camera back to the player for a while.
+const interrupt = () => {
+  const now = performance.now();
+  if (now >= directorGraceUntil) director.interrupt(now);
+};
+addEventListener('pointerdown', (e) => {
+  if (e.target !== directorBtn) interrupt();
+}, true);
+addEventListener('pointermove', (e) => {
+  if (e.movementX !== 0 || e.movementY !== 0) interrupt();
+});
+addEventListener('wheel', interrupt, { passive: true });
+addEventListener('keydown', (e) => {
+  if (e.key !== 'v') interrupt();
+}, true);
 
 // --- Spells: pick a spell, then its targets, then cast. ---
 
@@ -242,6 +337,7 @@ canvas.addEventListener('pointermove', (e) => {
   if (dragged) {
     cam.panBy(cur.x - last.x, cur.y - last.y);
     cameraLocked = false;
+    panTarget = null;
     cam.clampTo(world.map.width, world.map.height);
   }
   last = cur;
@@ -278,6 +374,7 @@ addEventListener('keydown', (e) => {
   const pan = (dx: number, dy: number) => {
     cam.panBy(dx, dy);
     cameraLocked = false;
+    panTarget = null;
   };
   switch (e.key) {
     case 'ArrowLeft': case 'a': pan(step, 0); break;
@@ -296,6 +393,8 @@ addEventListener('keydown', (e) => {
       break;
     }
     case 'f': cam.fit(world.map.width, world.map.height); break;
+    case 'c': chronicle.toggle(); break;
+    case 'v': toggleDirector(); break;
     case 'n': newCity(Math.floor(Math.random() * 1e6)); break;
     case 'Escape':
       if (targeting) cancelTargeting();
@@ -314,11 +413,18 @@ addEventListener('keydown', (e) => {
 addEventListener('resize', resize);
 resize();
 newCity(seed);
-hint.textContent = '拖曳平移 · 滾輪縮放 · 點大樓看剖面 · 點居民跟隨 · 空白鍵暫停 · 1/2/3 速度 · 4–8 法術 · Esc 取消';
+hint.textContent = '拖曳平移 · 滾輪縮放 · 點大樓看剖面 · 點居民跟隨 · 空白鍵暫停 · 1/2/3 速度 · 4–8 法術 · C 大事記 · V 導演 · Esc 取消';
 
 /** Keep the camera and the cutaway on whoever we are following. */
 function trackFollowed(): void {
-  if (!followId) return;
+  if (!followId) {
+    if (panTarget) {
+      cam.x += (panTarget.x - cam.x) * 0.12;
+      cam.y += (panTarget.y - cam.y) * 0.12;
+      if (Math.hypot(panTarget.x - cam.x, panTarget.y - cam.y) < 0.05) panTarget = null;
+    }
+    return;
+  }
   const r = world.residents[followId];
   if (!r) return unfollow();
   const loc = r.location;
@@ -351,12 +457,13 @@ function trackFollowed(): void {
   }
 }
 
-/** Announce noteworthy new events (crimes, promotions, spells) as toasts. */
-function announceEvents(): void {
+/** Announce big new events as toasts (the director's caption covers them while it is driving). */
+function announceEvents(nowMs: number): void {
+  const directing = director.enabled && director.pausedFor(nowMs) === 0;
   while (eventsSeen < world.events.length) {
     const e = world.events[eventsSeen++];
-    if (e.drama >= 6 && !e.type.startsWith('spell:')) toasts.show(e.text, 'info', 5000);
-    else if (e.type.startsWith('spell:')) toasts.show(e.text, world.player.side, 5000);
+    if (e.type.startsWith('spell:')) toasts.show(e.text, world.player.side, 5000);
+    else if (e.drama >= DRAMA_CHRONICLE && !directing) toasts.show(e.text, 'info', 5000);
   }
 }
 
@@ -378,6 +485,7 @@ function frame(nowMs: number): void {
   const now = nowMs / 1000;
   fx.prune(now);
 
+  if (!picker.isOpen) updateDirector(nowMs);
   trackFollowed();
   marks = drawMap(ctx, world, cam, {
     alpha: tickProgress,
@@ -390,7 +498,8 @@ function frame(nowMs: number): void {
   panel.draw(world, followId, fx, targeting?.picked ?? []);
   hud.update(world, speed);
   spellBar.update(world, targeting?.spellId ?? null);
-  announceEvents();
+  announceEvents(nowMs);
+  chronicle.update(world);
   placeTopbar();
   if (followId && nowMs - lastCard > 150) {
     card.show(world, world.residents[followId], cameraLocked);
@@ -413,6 +522,8 @@ if (import.meta.env.DEV) {
       cast,
       startSpell,
       addTarget,
+      director,
+      goToEvent,
     },
   });
 }

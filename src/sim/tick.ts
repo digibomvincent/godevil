@@ -3,6 +3,7 @@ import { decide } from './systems/decide';
 import { advance } from './systems/move';
 import { dailyEconomy, updateNeeds } from './systems/needs';
 import { regenPower } from './systems/power';
+import { fadeRelations, updateSocial } from './systems/social';
 import { MINUTES_PER_DAY } from './time';
 import type { World } from './world';
 
@@ -14,9 +15,13 @@ export function step(world: World): void {
     advance(world, r);
     decide(world, r, rng);
   }
+  updateSocial(world, rng);
   regenPower(world);
   world.time += 1;
-  if (world.time % MINUTES_PER_DAY === 0) dailyEconomy(world);
+  if (world.time % MINUTES_PER_DAY === 0) {
+    dailyEconomy(world);
+    fadeRelations(world);
+  }
   world.rngState = rng.getState();
 }
 

@@ -5,8 +5,10 @@ import { type Spell, spellById } from './spells';
 import { plan } from './systems/decide';
 import { hourOf } from './time';
 import {
-  type Id, type Resident, type Side, type StatPath, type World, addStat, logEvent,
+  type Id, type Resident, type Side, type StatPath, type World, addStat,
 } from './world';
+import { logEvent } from './events';
+import { clampRel, quarrel } from './systems/social';
 
 /** Minutes the same resident is shielded from further spells after being targeted. */
 export const TARGET_COOLDOWN = 60;
@@ -124,12 +126,8 @@ function runSpecial(world: World, spell: Spell, affected: Resident[], rng: Rng, 
       const together =
         a.location.kind === 'building' && b.location.kind === 'building' && a.location.buildingId === b.location.buildingId;
       if (together) {
-        for (const r of affected) {
-          addStat(r, 'mood.stress', 10);
-          addStat(r, 'mood.happiness', -10);
-          feedback.push({ residentId: r.id, text: '吵起來了！' });
-        }
-        logEvent(world, { type: 'argument', drama: 5, actors: [a.id, b.id], where: a.location, text: `${a.name}和${b.name}當場大吵一架` });
+        quarrel(world, a, b, rng, 5);
+        for (const r of affected) feedback.push({ residentId: r.id, text: '吵起來了！' });
       }
       return;
     }
@@ -178,9 +176,6 @@ function meetingPlace(world: World, a: Resident, b: Resident): { option: Option;
   return { option: { ...best, label: '偶然相遇', duration: 60 }, label: world.buildings[best.buildingId].name };
 }
 
-function clampRel(v: number): number {
-  return Math.max(-100, Math.min(100, v));
-}
 
 export function formatMinutes(m: number): string {
   const h = Math.floor(m / 60);

@@ -66,9 +66,10 @@ describe('casting', () => {
     const w = world('god');
     run(w, 60 * 12); // 18:00
     const [a, b] = Object.values(w.residents);
+    const before = a.relations[b.id] ?? 0;
     castSpell(w, 'encounter', [a.id, b.id]);
     expect(a.action!.roomId).toBe(b.action!.roomId);
-    expect(a.relations[b.id]).toBe(15);
+    expect(a.relations[b.id]).toBe(Math.min(100, before + 15));
     let met = false;
     for (let i = 0; i < 180 && !met; i++) {
       step(w);

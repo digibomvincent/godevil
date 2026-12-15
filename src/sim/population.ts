@@ -80,6 +80,8 @@ export function generateResidents(
       money: job.id === 'student' ? rng.int(300, 900) : rng.int(1500, 6000),
       wageFactor: 1,
       relations: {},
+      ties: {},
+      moment: null,
       location: { kind: 'building', buildingId: home.building.id, floor: home.floor, roomId: home.room.id },
       action: {
         type: 'sleep',
@@ -97,7 +99,33 @@ export function generateResidents(
       history: [],
     };
   }
+  bondHouseholds(residents, rng);
   return residents;
+}
+
+/** People sharing a home start out close: two adults of a similar age are a couple, the rest family. */
+function bondHouseholds(residents: Record<Id, Resident>, rng: Rng): void {
+  const homes = new Map<Id, Resident[]>();
+  for (const r of Object.values(residents)) {
+    const list = homes.get(r.homeRoomId);
+    if (list) list.push(r);
+    else homes.set(r.homeRoomId, [r]);
+  }
+  for (const people of homes.values()) {
+    for (let i = 0; i < people.length; i++) {
+      for (let j = i + 1; j < people.length; j++) {
+        const a = people[i];
+        const b = people[j];
+        const couple =
+          a.age >= 22 && b.age >= 22 && Math.abs(a.age - b.age) <= 12 &&
+          !Object.values(a.ties).includes('partner') && !Object.values(b.ties).includes('partner');
+        const tie = couple ? 'partner' : 'family';
+        a.ties[b.id] = b.ties[a.id] = tie;
+        a.relations[b.id] = rng.int(couple ? 55 : 50, couple ? 85 : 75);
+        b.relations[a.id] = rng.int(couple ? 55 : 50, couple ? 85 : 75);
+      }
+    }
+  }
 }
 
 /** Minimum staff per workplace building type. */

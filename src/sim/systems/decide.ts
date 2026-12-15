@@ -72,7 +72,7 @@ function bestOption(world: World, r: Resident, hour: number, rng: Rng): Scored |
       const distance = sameBuilding ? 1 : 1 / (1 + dist / 120);
       const thrift = option.cost > 10 && r.money < 300 ? 0.6 : 1;
       const noise = 0.92 + rng.next() * 0.16;
-      const score = scoreOf(world, r, type, hour, distance) * thrift * noise;
+      const score = (scoreOf(world, r, type, hour, distance) + (option.bonus ?? 0) * distance) * thrift * noise;
       if (!best || score > best.score) best = { option, score };
     }
   }
@@ -85,7 +85,7 @@ function position(world: World, r: Resident): { x: number; y: number } {
   return world.buildings[loc.buildingId].entrance;
 }
 
-/** Pick the least crowded matching room in the target building. */
+/** Pick a matching room: the emptiest for most things, the liveliest (not full) for socialising. */
 function chooseRoom(world: World, r: Resident, option: Option): { roomId: string; floor: number } {
   if (option.roomId) return { roomId: option.roomId, floor: findRoom(world, option.roomId).floor.level };
   const b = world.buildings[option.buildingId];
@@ -99,7 +99,9 @@ function chooseRoom(world: World, r: Resident, option: Option): { roomId: string
     for (const room of f.rooms) {
       if (!option.purposes.includes(room.purpose)) continue;
       // Tiny per-person tie-break spreads people over equally empty rooms and floors.
-      const load = (counts.get(room.id) ?? 0) / room.capacity + spread(r.id, room.id) * 0.2;
+      const n = counts.get(room.id) ?? 0;
+      const crowd = option.type === 'socialize' ? (n >= room.capacity ? 9 : -n / room.capacity) : n / room.capacity;
+      const load = crowd + spread(r.id, room.id) * 0.2;
       if (!best || load < best.load) best = { roomId: room.id, floor: f.level, load };
     }
   }

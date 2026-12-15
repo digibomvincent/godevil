@@ -4,8 +4,9 @@ import type { Rng } from './rng';
 import { hourOf, inHours } from './time';
 import {
   type ActionType, type Building, type BuildingType, type Id, type Needs, type Resident, type StatPath, type World,
-  addStat, logEvent,
+  addStat,
 } from './world';
+import { logEvent } from './events';
 
 /** A concrete place and terms for doing an action. */
 export interface Option {
@@ -17,6 +18,8 @@ export interface Option {
   purposes: string[];
   cost: number;
   duration: number | null;
+  /** Added to the score (scaled by distance), e.g. for joining a friend. */
+  bonus?: number;
 }
 
 export interface ActionDef {
@@ -156,13 +159,14 @@ export const ACTIONS: Record<ActionType, ActionDef> = {
     urgency: (r, h) => lack(r.needs.social) + (inHours(h, 18, 22) ? 0.25 : 0),
     weight: (r) => 1 + r.traits.kindness * 0.25,
     perMinute: { social: 1.3, fun: 0.3 },
-    options: (w, _r, h) => [
+    options: (w, r, h) => [
       ...places(w, 'park', h).map((b) => ({
         type: 'socialize' as const, label: '在公園和人聊天', buildingId: b.id, purposes: ['outdoor'], cost: 0, duration: 60,
       })),
       ...places(w, 'restaurant', h).map((b) => ({
         type: 'socialize' as const, label: '和朋友聚餐', buildingId: b.id, purposes: ['dining'], cost: 20, duration: 75,
       })),
+      ...joinFriends(w, r, h),
     ],
   },
 
@@ -202,8 +206,11 @@ export const ACTIONS: Record<ActionType, ActionDef> = {
     finish: (world, r, rng) => {
       const shop = world.buildings[r.action!.buildingId];
       const caught = rng.next() < 0.3;
+      // Caught: too scared to try again for a couple of days. Got away: lies low for half a day.
+      r.modifiers.push({ source: caught ? 'caught' : 'lying_low', actionBias: { steal: -3 }, expiresAt: world.time + (caught ? 2880 : 720) });
       if (caught) {
         r.money -= 150;
+        addStat(r, 'mood.desire', -20);
         addStat(r, 'mood.stress', 25);
         addStat(r, 'mood.anxiety', 25);
         addStat(r, 'mood.happiness', -15);
@@ -212,7 +219,7 @@ export const ACTIONS: Record<ActionType, ActionDef> = {
         r.money += 60;
         addStat(r, 'mood.desire', -30);
         addStat(r, 'mood.anxiety', r.traits.kindness > -0.3 ? 15 : 3);
-        logEvent(world, { type: 'theft', drama: 6, actors: [r.id], where: r.location, text: `${r.name}從${shop.name}順手牽羊，沒有人發現` });
+        logEvent(world, { type: 'theft', drama: 7, actors: [r.id], where: r.location, text: `${r.name}從${shop.name}順手牽羊，沒有人發現` });
       }
     },
   },
@@ -228,6 +235,31 @@ export const ACTIONS: Record<ActionType, ActionDef> = {
       })),
   },
 };
+
+/** Go where a partner or friend is already hanging out (dates happen this way). */
+function joinFriends(world: World, r: Resident, hour: number): Option[] {
+  const out: Option[] = [];
+  for (const [id, tie] of Object.entries(r.ties)) {
+    if (tie !== 'partner' && tie !== 'friend') continue;
+    const other = world.residents[id];
+    const a = other?.action;
+    if (!a || a.startedAt < 0 || (a.type !== 'socialize' && a.type !== 'stroll')) continue;
+    const b = world.buildings[a.buildingId];
+    if (b.type === 'apartment' || !isOpen(b, hour)) continue;
+    const date = tie === 'partner';
+    out.push({
+      type: 'socialize',
+      label: date ? `和${other.name}約會` : `去找${other.name}`,
+      buildingId: b.id,
+      roomId: a.roomId,
+      purposes: [],
+      cost: a.cost,
+      duration: 60,
+      bonus: date ? 0.35 : 0.15,
+    });
+  }
+  return out;
+}
 
 export function currentHour(world: World): number {
   return hourOf(world.time);

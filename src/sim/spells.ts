@@ -24,6 +24,7 @@ export interface Spell {
     walkSpeed?: number;
     workBoost?: number;
     promotionChance?: number;
+    quarrel?: number;
   };
   /** Affinity change between the two targets. */
   relation?: number;

@@ -74,7 +74,7 @@
 
       #power { display: flex; align-items: center; gap: 8px; padding: 0 6px; border-left: 1px solid var(--line); border-right: 1px solid var(--line); }
       #power .side { font-weight: 600; }
-      #power .meter { width: 120px; height: 10px; background: rgba(255,255,255,0.1); border-radius: 5px; overflow: hidden; }
+      #power .meter { width: 90px; height: 10px; background: rgba(255,255,255,0.1); border-radius: 5px; overflow: hidden; }
       #power .fill { height: 100%; border-radius: 5px; transition: width 0.4s; }
       #power[data-side="god"] .fill { background: linear-gradient(90deg, #f6c445, #fff0a8); box-shadow: 0 0 8px #f6c445; }
       #power[data-side="demon"] .fill { background: linear-gradient(90deg, #7b2fd1, #d27bff); box-shadow: 0 0 8px #b04dff; }
@@ -156,6 +156,55 @@
       #sidepicker dl { margin: 0; display: grid; grid-template-columns: 4em 1fr; gap: 6px 8px; line-height: 1.5; }
       #sidepicker dt { color: var(--quiet); }
       #sidepicker dd { margin: 0; }
+      #director { border: 1px solid var(--line); background: transparent; padding: 5px 10px; border-radius: 6px; white-space: nowrap; min-width: 6.5em; }
+      #director:hover { background: rgba(255,255,255,0.08); }
+      #director.on { background: #8fd3ff; border-color: #8fd3ff; color: #10202b; font-weight: 600; }
+      #director.paused { border-color: #8fd3ff; color: #8fd3ff; }
+
+      #chronicle {
+        position: fixed; left: 10px; bottom: 10px; width: 300px; height: 34vh; min-height: 180px;
+        display: flex; flex-direction: column; background: var(--panel); border: 1px solid var(--line); border-radius: 10px;
+        box-shadow: 0 4px 16px rgba(0,0,0,0.3); overflow: hidden;
+      }
+      #chronicle.collapsed { height: auto; min-height: 0; }
+      #chronicle.collapsed ol { display: none; }
+      #chronicle header { display: flex; align-items: center; gap: 8px; padding: 8px 6px 8px 12px; border-bottom: 1px solid var(--line); }
+      #chronicle.collapsed header { border-bottom: 0; }
+      #chronicle h3 { margin: 0; font-size: 14px; white-space: nowrap; }
+      #chronicle .count { flex: 1; color: var(--quiet); font-size: 11px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+      #chronicle label { color: var(--quiet); font-size: 11px; white-space: nowrap; display: flex; align-items: center; gap: 3px; cursor: pointer; }
+      #chronicle label input { margin: 0; }
+      #chronicle .collapse { border: 0; background: transparent; color: var(--quiet); font-size: 16px; width: 24px; padding: 0; }
+      #chronicle ol { list-style: none; margin: 0; padding: 4px 0; overflow-y: auto; flex: 1; }
+      #chronicle li { padding: 5px 12px 5px 9px; cursor: pointer; line-height: 1.45; border-left: 3px solid transparent; }
+      #chronicle li:hover { background: rgba(255,255,255,0.06); }
+      #chronicle li time, #follow .life time { display: block; font-size: 11px; color: var(--quiet); font-variant-numeric: tabular-nums; }
+      #chronicle li.big { border-left-color: #ff8c5a; }
+      #chronicle li.big span { font-weight: 600; color: #fff; }
+      #chronicle li.god { border-left-color: #ffd75e; }
+      #chronicle li.demon { border-left-color: #b04dff; }
+      #chronicle li.empty { color: var(--quiet); cursor: default; }
+      #chronicle li.empty:hover { background: transparent; }
+
+      #caption {
+        position: fixed; bottom: 98px; transform: translateX(-50%); max-width: 56vw; padding: 7px 16px;
+        background: rgba(10,12,18,0.88); border: 1px solid rgba(143,211,255,0.45); border-radius: 18px;
+        font-size: 14px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; pointer-events: none;
+        box-shadow: 0 4px 16px rgba(0,0,0,0.35);
+      }
+
+      #follow { top: 62px; max-height: calc(100vh - var(--chron, 0px) - 82px); overflow-y: auto; box-sizing: border-box; }
+      #follow .needs, #follow .moods { display: grid; grid-template-columns: 1fr 1fr; column-gap: 12px; }
+      #follow .need { grid-template-columns: 3.3em 1fr; gap: 4px; margin: 3px 0; }
+      #follow .people { display: grid; grid-template-columns: auto 1fr; gap: 1px 8px; align-items: center; }
+      #follow .people button { border: 0; background: transparent; padding: 1px 0; text-align: left; white-space: nowrap; }
+      #follow .people button:hover { text-decoration: underline; }
+      #follow .people span { color: var(--quiet); font-size: 12px; text-align: right; }
+      #follow .people .met { grid-column: 1 / -1; margin: 2px 0 0; color: var(--quiet); font-size: 11px; }
+      #follow .life { list-style: none; margin: 2px 0 0; padding: 0; }
+      #follow .life li { margin: 5px 0; line-height: 1.4; }
+      #follow .life li.big span { color: #ffb38f; font-weight: 600; }
+      #follow .life li.empty { color: var(--quiet); }
       [hidden] { display: none !important; }
     </style>
   </head>
@@ -171,6 +220,7 @@
         <button data-speed="4" title="4×（2）">4×</button>
         <button data-speed="16" title="16×（3）">16×</button>
       </div>
+      <button id="director" title="導演模式（V）：鏡頭自動帶你看城裡發生的事">🎬 導演</button>
     </div>
 
     <div id="follow" hidden>
@@ -183,7 +233,10 @@
       <div class="moods"></div>
       <div class="spells" hidden></div>
       <p class="extra"></p>
-      <p class="history"></p>
+      <p class="section-title">人際</p>
+      <div class="people"></div>
+      <p class="section-title life-title">人生紀錄</p>
+      <ol class="life"></ol>
       <button class="lock">鏡頭跟隨</button>
     </div>
 
@@ -196,6 +249,17 @@
       </header>
       <div class="scroll"><canvas></canvas></div>
     </aside>
+
+    <aside id="chronicle">
+      <header>
+        <h3>📜 城市大事記</h3>
+        <span class="count"></span>
+        <label title="只顯示戲劇分數 7 以上的大事"><input type="checkbox" class="bigonly" /> 只看大事</label>
+        <button class="collapse" title="收合／展開（C）">–</button>
+      </header>
+      <ol></ol>
+    </aside>
+    <div id="caption" hidden></div>
 
     <div id="hint"></div>
     <div id="targethint" hidden></div>
@@ -226,7 +290,7 @@
           </dl>
         </button>
       </div>
-      <p class="lead">操作：拖曳平移 · 滾輪縮放 · 點大樓看剖面 · 點居民跟隨 · 空白鍵暫停 · 1/2/3 速度 · 4–8 法術 · 右鍵或 Esc 取消</p>
+      <p class="lead">操作：拖曳平移 · 滾輪縮放 · 點大樓看剖面 · 點居民跟隨 · 空白鍵暫停 · 1/2/3 速度 · 4–8 法術 · C 大事記 · V 導演模式 · 右鍵或 Esc 取消</p>
     </div>
     <script type="module" src="/src/main.ts"></script>
   </body>

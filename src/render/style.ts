@@ -1,4 +1,4 @@
-import type { ActionType, BuildingType } from '../sim/world';
+import type { ActionType, BuildingType, Moment } from '../sim/world';
 
 export const JOB_COLOR: Record<string, string> = {
   office_worker: '#5b8def',
@@ -20,6 +20,9 @@ export const BUILDING_COLOR: Record<BuildingType, string> = {
   police: '#4a5a8a',
   park: '#6fae5f',
 };
+
+/** Icons for visible moments between people. */
+export const MOMENT_ICON: Record<Moment['kind'], string> = { chat: '💬', friend: '😊', love: '❤️', fight: '💢', sad: '💔' };
 
 export const ACTION_ICON: Record<ActionType, string> = {
   sleep: '💤',

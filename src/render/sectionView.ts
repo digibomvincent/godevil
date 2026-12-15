@@ -8,7 +8,7 @@ import { type Pose, drawFigure, lookOf } from './cutaway/figure';
 import { planPark } from './cutaway/park';
 import { type RoomBox, type RoomPlan, type Spot, planRoom, wants } from './cutaway/rooms';
 import { SIDE_COLOR, drawAura } from './fx';
-import { ACTION_ICON, darkness, hash } from './style';
+import { ACTION_ICON, MOMENT_ICON, darkness, hash } from './style';
 
 const ROOM_NAMES = roomData as Record<string, { name: string }>;
 
@@ -143,7 +143,7 @@ export function drawSection(
   drawStreet(ctx, width, groundY, STREET, dark, t);
 
   // Speech/thought bubbles and the selection marker go on top of everything.
-  for (const { r, x, y } of bubbles) bubble(ctx, r, x, y, r.id === selectedId, t);
+  for (const { r, x, y } of bubbles) bubble(ctx, r, x, y, r.id === selectedId, t, world.time);
   const sel = marks.find((m) => m.id === selectedId);
   if (sel) {
     const r = world.residents[sel.id];
@@ -323,10 +323,17 @@ function nameTag(ctx: Ctx, text: string, cx: number, cy: number): void {
 }
 
 /** Thought bubble with the current activity; sleepers get drifting z's. Shown now and then. */
-function bubble(ctx: Ctx, r: Resident, x: number, y: number, selected: boolean, t: number): void {
+function bubble(ctx: Ctx, r: Resident, x: number, y: number, selected: boolean, t: number, now: number): void {
   const a = r.action;
   if (!a) return;
   const phase = hash(r.id) % 97;
+  // Something happening between people always shows, and pops a little.
+  const moment = r.moment && r.moment.until > now ? r.moment : null;
+  if (moment) {
+    const pop = moment.kind === 'chat' ? 0 : Math.max(0, Math.sin(t * 5 + phase)) * 1.5;
+    speech(ctx, MOMENT_ICON[moment.kind], x, y - 22 - pop, moment.kind === 'love' ? '#ffe3ec' : moment.kind === 'fight' ? '#ffe1dc' : 'rgba(255,255,255,0.95)');
+    return;
+  }
   if (a.type === 'sleep' && a.startedAt >= 0) {
     ctx.font = 'bold 9px system-ui, sans-serif';
     ctx.textAlign = 'left';
@@ -340,9 +347,12 @@ function bubble(ctx: Ctx, r: Resident, x: number, y: number, selected: boolean, 
   const cycle = (t + phase) % 9;
   if (!selected && cycle > 3.2) return;
   const icon = a.startedAt < 0 ? '🚶' : ACTION_ICON[a.type];
-  const by = y - 22;
-  rrect(ctx, x - 9, by - 9, 18, 15, 7, 'rgba(255,255,255,0.95)');
-  ctx.fillStyle = 'rgba(255,255,255,0.95)';
+  speech(ctx, icon, x, y - 22, 'rgba(255,255,255,0.95)');
+}
+
+function speech(ctx: Ctx, icon: string, x: number, by: number, fill: string): void {
+  rrect(ctx, x - 9, by - 9, 18, 15, 7, fill);
+  ctx.fillStyle = fill;
   ctx.beginPath();
   ctx.arc(x - 2, by + 9, 2, 0, Math.PI * 2);
   ctx.arc(x - 4, by + 13, 1.2, 0, Math.PI * 2);

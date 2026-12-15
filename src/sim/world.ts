@@ -130,7 +130,19 @@ export interface Modifier {
   workBoost?: number;
   /** Chance (0–1) of a raise when that boosted shift ends. */
   promotionChance?: number;
+  /** Extra chance (0–1) that any conversation turns into a quarrel. */
+  quarrel?: number;
   expiresAt: number;
+}
+
+/** What two people are to each other; plain acquaintances have no tie, only affinity. */
+export type Tie = 'family' | 'partner' | 'friend' | 'enemy' | 'ex';
+
+/** A short visible beat between people (a chat, a quarrel, falling in love). */
+export interface Moment {
+  kind: 'chat' | 'friend' | 'love' | 'fight' | 'sad';
+  withId: Id | null;
+  until: number;
 }
 
 export interface Resident {
@@ -147,14 +159,18 @@ export interface Resident {
   money: number;
   /** Multiplier on the job's wage (raises). */
   wageFactor: number;
-  /** Affinity −100..100. */
+  /** Affinity −100..100 toward everyone this resident has met. */
   relations: Record<Id, number>;
+  /** Named relationships (symmetric). */
+  ties: Record<Id, Tie>;
+  /** What is visibly going on between this resident and someone else right now. */
+  moment: Moment | null;
   location: Location;
   action: Action | null;
   /** Last time the resident weighed its options. */
   lastDecision: number;
   modifiers: Modifier[];
-  /** Event ids. */
+  /** Ids of events worth remembering (drama 4+). */
   history: Id[];
 }
 
@@ -240,12 +256,4 @@ export function addStat(r: Resident, path: StatPath, delta: number): void {
   const [group, key] = path.split('.') as ['needs' | 'mood', string];
   const obj = r[group] as unknown as Record<string, number>;
   obj[key] = clamp(obj[key] + delta);
-}
-
-/** Record something that happened; returns the event. */
-export function logEvent(world: World, e: Omit<GameEvent, 'id' | 'time'>): GameEvent {
-  const event = { id: `e${world.events.length}`, time: world.time, ...e };
-  world.events.push(event);
-  for (const id of e.actors) world.residents[id]?.history.push(event.id);
-  return event;
 }

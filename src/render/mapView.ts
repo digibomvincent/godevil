@@ -4,7 +4,7 @@ import type { Tile, World } from '../sim/world';
 import type { Camera } from './camera';
 import { Effects, SIDE_COLOR, TextStack, drawAura, drawBurst, drawFloatText, drawWave } from './fx';
 import { mapPosition } from './positions';
-import { BUILDING_COLOR, JOB_COLOR, darkness, hash } from './style';
+import { BUILDING_COLOR, JOB_COLOR, MOMENT_ICON, darkness, hash } from './style';
 
 const TILE_COLOR: Record<Tile, string> = {
   road: '#3b3f4a',
@@ -206,6 +206,13 @@ function drawResidents(ctx: CanvasRenderingContext2D, world: World, cam: Camera,
     ctx.arc(p.x, p.y, radius, 0, Math.PI * 2);
     ctx.fill();
     ctx.stroke();
+    const m = r.moment;
+    if (m && m.kind !== 'chat' && m.until > world.time && cam.scale >= 10) {
+      ctx.font = `${Math.round(Math.min(16, cam.scale * 0.7))}px system-ui, "Apple Color Emoji", "Noto Color Emoji", sans-serif`;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'bottom';
+      ctx.fillText(MOMENT_ICON[m.kind], p.x, p.y - radius - 2);
+    }
     const mark = { id: r.id, x: p.x, y: p.y, r: radius };
     marks.push(mark);
     if (r.id === opts.selectedId) selected = mark;

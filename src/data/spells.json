@@ -60,9 +60,10 @@
   },
   {
     "id": "discord", "side": "demon", "name": "挑撥", "tier": "中", "cost": 25, "cooldown": 120, "target": "two",
-    "desc": "兩人好感 −30，壓力與焦慮上升；在同一處時當場吵架",
+    "desc": "兩人好感 −30，壓力與焦慮上升，12 小時內跟誰說話都容易吵起來；在同一處時當場吵架",
     "add": { "mood.stress": 15, "mood.anxiety": 10, "mood.desire": 10 },
     "relation": -30,
+    "modifier": { "duration": 720, "quarrel": 0.2 },
     "special": "argue",
     "feedback": "心生嫌隙"
   },

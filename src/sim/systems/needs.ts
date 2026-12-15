@@ -68,11 +68,14 @@ function updateMood(r: Resident, doing: ActionType | null): void {
   const lift = m.happiness - before;
   const struggling = m.stress > 35 || before < 55;
   if (lift > 0 && struggling) m.hope += lift * 2.5;
-  m.hope += (36 + r.traits.faith * 22 - m.hope) * 0.0015;
+  const ties = Object.values(r.ties);
+  const loved = ties.includes('partner') ? 6 : 0;
+  m.hope += (36 + r.traits.faith * 22 + loved - m.hope) * 0.0015;
 
   const unemployed = r.jobId === 'unemployed' && r.age < 65;
   const anxietyTarget =
-    10 + (r.money < 300 ? 45 : r.money < 1000 ? 20 : 0) + m.stress * 0.4 + (unemployed ? 15 : 0);
+    10 + (r.money < 300 ? 45 : r.money < 1000 ? 20 : 0) + m.stress * 0.4 + (unemployed ? 15 : 0) +
+    Math.min(12, ties.filter((t) => t === 'enemy').length * 4);
   m.anxiety += (anxietyTarget - m.anxiety) * 0.004;
 
   const desireTarget = 33 + r.traits.desire * 28 + (n.fun < 30 ? 15 : 0);

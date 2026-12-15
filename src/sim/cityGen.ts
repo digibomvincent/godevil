@@ -35,15 +35,15 @@ const PERIOD = LOT + SIDEWALK * 2 + ROAD;
 export const MAP_SIZE = ROAD + BLOCKS * PERIOD;
 export const RESIDENT_COUNT = 50;
 
-/** Types every city gets, plus a few random extras to reach 13–15 buildings. */
+/** 15 buildings on 16 blocks (one lot stays empty). */
 const REQUIRED: BuildingType[] = [
   'apartment', 'apartment', 'apartment', 'apartment',
   'office', 'office',
-  'shop', 'shop',
+  'shop',
   'restaurant', 'restaurant',
   'hospital', 'police', 'park',
+  'school', 'gym', 'bar',
 ];
-const EXTRAS: BuildingType[] = ['apartment', 'office', 'shop', 'restaurant'];
 
 /** Top-left tile of a block's lot. */
 export function lotOrigin(bx: number, by: number): { x: number; y: number } {
@@ -59,9 +59,7 @@ export function generateWorld(seed: number, side: Side = 'god'): World {
   const rng = new Rng(seed);
   const map = buildMap();
 
-  const types = REQUIRED.concat(
-    Array.from({ length: rng.int(0, 2) }, () => rng.pick(EXTRAS)),
-  );
+  const types = REQUIRED;
   const blocks = rng.shuffle(
     Array.from({ length: BLOCKS * BLOCKS }, (_, i) => ({ bx: i % BLOCKS, by: Math.floor(i / BLOCKS) })),
   );
@@ -81,6 +79,8 @@ export function generateWorld(seed: number, side: Side = 'god'): World {
   return {
     time, seed, rngState: rng.getState(), map, buildings, residents,
     events: [],
+    incidents: [],
+    nextId: Object.keys(residents).length,
     player: { side, power: START_POWER, cooldowns: {} },
   };
 }

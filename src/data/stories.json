@@ -1,34 +1,34 @@
 {
-  "friends": {
-    "drama": 4,
-    "text": ["{a}和{b}越聊越投機，成了朋友", "{a}和{b}在{place}一見如故", "{a}發現{b}跟自己很合得來"]
-  },
-  "quarrel": {
-    "drama": 3,
-    "text": ["{a}和{b}在{place}起了口角", "{a}和{b}話不投機，不歡而散"]
-  },
-  "quarrelClose": {
-    "drama": 5,
-    "text": ["{a}和{b}在{place}大吵一架", "{a}對{b}說了重話，兩人都很受傷", "{a}和{b}為了小事吵得不可開交"]
-  },
-  "enemies": {
-    "drama": 5,
-    "text": ["{a}和{b}從此結下樑子", "{a}再也不想看到{b}"]
-  },
-  "fight": {
-    "drama": 7,
-    "text": ["{a}和{b}在{place}大打出手", "{a}和{b}的爭執演變成扭打，驚動了整個{place}"]
-  },
-  "couple": {
-    "drama": 7,
-    "text": ["{a}向{b}告白，兩人在一起了", "{a}和{b}在{place}確認了彼此的心意", "{a}鼓起勇氣約{b}，{b}答應交往了"]
-  },
-  "rejected": {
-    "drama": 5,
-    "text": ["{a}鼓起勇氣向{b}告白，卻被婉拒了", "{a}向{b}表白失敗，獨自走回家"]
-  },
-  "breakup": {
-    "drama": 6,
-    "text": ["{a}和{b}分手了", "{a}和{b}吵到最後，決定分開"]
-  }
+  "friends": {"drama": 4, "text": ["{a}和{b}越聊越投機，成了朋友", "{a}和{b}在{place}一見如故", "{a}發現{b}跟自己很合得來"]},
+  "quarrel": {"drama": 3, "text": ["{a}和{b}在{place}起了口角", "{a}和{b}話不投機，不歡而散"]},
+  "quarrelClose": {"drama": 5, "text": ["{a}和{b}在{place}大吵一架", "{a}對{b}說了重話，兩人都很受傷", "{a}和{b}為了小事吵得不可開交"]},
+  "enemies": {"drama": 5, "text": ["{a}和{b}從此結下樑子", "{a}再也不想看到{b}"]},
+  "fight": {"drama": 7, "text": ["{a}和{b}在{place}大打出手", "{a}和{b}的爭執演變成扭打，驚動了整個{place}"]},
+  "couple": {"drama": 7, "text": ["{a}向{b}告白，兩人在一起了", "{a}和{b}在{place}確認了彼此的心意", "{a}鼓起勇氣約{b}，{b}答應交往了"]},
+  "rejected": {"drama": 5, "text": ["{a}鼓起勇氣向{b}告白，卻被婉拒了", "{a}向{b}表白失敗，獨自走回家"]},
+  "breakup": {"drama": 6, "text": ["{a}和{b}分手了", "{a}和{b}吵到最後，決定分開"]},
+  "divorce": {"drama": 8, "text": ["{a}和{b}離婚了", "{a}和{b}的婚姻走到了盡頭"]},
+  "wedding": {"drama": 8, "text": ["{a}和{b}結婚了！", "{a}和{b}在{place}許下終身", "{a}向{b}求婚，兩人決定共度一生"]},
+  "birth": {"drama": 8, "text": ["{a}和{b}的孩子出生了，取名{c}", "{a}和{b}迎來了寶寶{c}"]},
+  "sick": {"drama": 4, "text": ["{a}病倒了", "{a}發燒躺在床上", "{a}身體不舒服，臉色很差"]},
+  "recovered": {"drama": 4, "text": ["{a}的病好了", "{a}康復了，又恢復了精神"]},
+  "death": {"drama": 9, "text": ["{a}離開了人世，享年 {c} 歲", "{a}在{place}安詳離世，享年 {c} 歲"]},
+  "grief": {"drama": 5, "text": ["{a}為{b}的離去傷心欲絕", "{a}在想念{b}"]},
+  "moveout": {"drama": 6, "text": ["{a}對這座城市心灰意冷，搬走了", "{a}收拾行李，離開了這座城市"]},
+  "movein": {"drama": 5, "text": ["{a}搬進了{place}", "新居民{a}來到城裡，住進{place}"]},
+  "relocate": {"drama": 4, "text": ["{a}{c}，住進{place}"]},
+  "newyear": {"drama": 7, "text": ["新的一年開始了，城裡的人都長了一歲"]},
+  "graduate": {"drama": 5, "text": ["{a}畢業了，開始找工作", "{a}從學校畢業"]},
+  "hired": {"drama": 4, "text": ["{a}找到了工作：{c}"]},
+  "retire": {"drama": 5, "text": ["{a}退休了", "{a}從職場退休，開始過悠閒的日子"]},
+  "grownup": {"drama": 4, "text": ["{a}開始上學了"]},
+  "fire": {"drama": 8, "text": ["{place}突然冒出濃煙，火災！", "{place}失火了，火舌從窗口竄出", "一場大火吞沒了{place}"]},
+  "fireHurt": {"drama": 5, "text": ["{a}在{place}的火場中受了傷", "{a}逃出{place}時被濃煙嗆傷"]},
+  "fireOut": {"drama": 4, "text": ["{place}整修完畢，重新開放", "火災過後，{place}終於恢復原貌"]},
+  "blackout": {"drama": 6, "text": ["{place}一帶突然停電，一片漆黑", "變電箱燒毀，{place}附近大停電"]},
+  "powerBack": {"drama": 2, "text": ["{place}一帶恢復供電"]},
+  "typhoon": {"drama": 8, "text": ["颱風來襲！狂風暴雨，店家紛紛關門", "強烈颱風登陸，全城停班停課"]},
+  "typhoonOver": {"drama": 5, "text": ["颱風遠離，城市開始收拾殘局", "雨停了，人們走出家門清理街道"]},
+  "marketUp": {"drama": 7, "text": ["股市大漲 {c}%，人人笑逐顏開", "股市狂飆 {c}%，有存款的人都賺了一筆"]},
+  "marketDown": {"drama": 7, "text": ["股市重挫 {c}%，不少人的積蓄縮水", "股災！大盤崩跌 {c}%，人心惶惶"]}
 }

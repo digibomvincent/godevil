@@ -29,11 +29,13 @@ export function tell(
   actors: string[],
   where: Location | null,
   dramaBonus = 0,
+  /** Extra template values, e.g. {c} for a name or an age. */
+  extra: Record<string, string> = {},
 ): GameEvent | null {
   const story = stories[key];
   const [a, b] = actors.map((id) => world.residents[id]?.name ?? '');
   const text = rng.pick(story.text).replace(/\{(\w+)\}/g, (_, k: string) =>
-    k === 'a' ? a : k === 'b' ? (b ?? '') : k === 'place' ? placeName(world, where) : '',
+    k === 'a' ? a : k === 'b' ? (b ?? '') : k === 'place' ? placeName(world, where) : (extra[k] ?? ''),
   );
   return logEvent(world, { type: key, drama: story.drama + dramaBonus, actors, where, text });
 }

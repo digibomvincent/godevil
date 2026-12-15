@@ -4,7 +4,7 @@ import { type Ctx, circle, line, rect, rrect, shade } from './draw';
 import { HEAD_R, type Pose } from './figure';
 
 /** What a person in a room is looking for a place to do. */
-export type SpotKind = 'sleep' | 'eat' | 'work' | 'relax' | 'social' | 'browse' | 'walk' | 'sit' | 'stand';
+export type SpotKind = 'sleep' | 'eat' | 'work' | 'relax' | 'social' | 'browse' | 'walk' | 'sit' | 'stand' | 'gym';
 
 export interface Spot {
   x: number;
@@ -592,6 +592,143 @@ function cell(L: Layout): RoomPlan {
   return L.plan({ window: null });
 }
 
+function classroom(L: Layout): RoomPlan {
+  const { box } = L;
+  const fy = box.floor;
+  // Blackboard and the teacher's spot at the front.
+  const bx = box.x + 8;
+  L.back.push((c) => {
+    rect(c, bx, box.top + 12, 46, 28, '#6b4a2e');
+    rect(c, bx + 2, box.top + 14, 42, 24, '#2f5a46');
+    line(c, bx + 7, box.top + 21, bx + 30, box.top + 21, 'rgba(255,255,255,0.75)', 1);
+    line(c, bx + 7, box.top + 27, bx + 24, box.top + 27, 'rgba(255,255,255,0.6)', 1);
+    line(c, bx + 7, box.top + 33, bx + 34, box.top + 33, 'rgba(255,255,255,0.5)', 1);
+    // Clock.
+    circle(c, box.x + box.w - 16, box.top + 18, 6, '#fff');
+    line(c, box.x + box.w - 16, box.top + 18, box.x + box.w - 16, box.top + 14, '#333', 1);
+    line(c, box.x + box.w - 16, box.top + 18, box.x + box.w - 13, box.top + 19, '#333', 1);
+  });
+  L.take(54);
+  L.spot('work', { x: bx + 30, y: fy, pose: 'stand', facing: 1 });
+  for (let x = L.take(30); x !== null; x = L.take(30)) {
+    const dx = x;
+    L.back.push((c) => chair(c, dx + 18, fy, -1, '#4f7cae'));
+    L.front.push((c) => {
+      tableTop(c, dx + 2, fy, 14, '#c8a878', 16);
+      rect(c, dx + 4, fy - 18, 8, 2, '#f4f2ee');
+    });
+    L.spot('work', { x: dx + 18, y: fy, pose: 'sit', facing: -1 });
+  }
+  L.fillStanding();
+  return L.plan({ window: 'plain' });
+}
+
+function gymfloor(L: Layout): RoomPlan {
+  const { box } = L;
+  const fy = box.floor;
+  // Treadmills, then a weight bench, then free floor.
+  for (let i = 0; i < 2; i++) {
+    const x = L.take(36);
+    if (x === null) break;
+    const tx = x;
+    L.back.push((c) => {
+      rect(c, tx + 26, fy - 34, 3, 30, '#55606c');
+      rect(c, tx + 22, fy - 36, 10, 6, '#2c333b');
+      rect(c, tx + 23, fy - 35, 8, 3, box.lit ? '#7fd6ff' : '#335');
+    });
+    L.front.push((c) => {
+      rrect(c, tx + 2, fy - 6, 30, 6, 3, '#2c333b');
+      rect(c, tx + 4, fy - 5, 26, 2, '#4a525c');
+    });
+    L.spot('gym', { x: tx + 16, y: fy - 4, pose: 'walk', facing: 1 });
+  }
+  const wx = L.take(44);
+  if (wx !== null) {
+    L.back.push((c) => {
+      rect(c, wx + 4, fy - 12, 26, 5, '#3a3f46');
+      rect(c, wx + 8, fy - 7, 3, 7, '#555');
+      rect(c, wx + 24, fy - 7, 3, 7, '#555');
+      // Rack of dumbbells.
+      for (let k = 0; k < 4; k++) rrect(c, wx + 32, fy - 34 + k * 8, 10, 5, 2, '#25292e');
+    });
+    L.spot('gym', { x: wx + 16, y: fy, pose: 'stand', facing: 1 });
+  }
+  L.back.push((c) => {
+    // A mirror along the back wall.
+    rect(c, box.x + 4, box.top + 10, box.w - 8, 22, 'rgba(200,225,240,0.45)');
+    line(c, box.x + 20, box.top + 12, box.x + 34, box.top + 30, 'rgba(255,255,255,0.5)', 1);
+  });
+  L.fillStanding(['gym', 'work', 'stand', 'walk']);
+  return L.plan({ window: null });
+}
+
+function lockers(L: Layout): RoomPlan {
+  const { box } = L;
+  const fy = box.floor;
+  L.back.push((c) => {
+    for (let x = box.x + 6; x + 12 < box.x + box.w - 6; x += 13) {
+      rect(c, x, fy - 50, 12, 50, '#7d97b0');
+      rect(c, x + 2, fy - 46, 8, 1.5, '#5d7590');
+      rect(c, x + 9, fy - 30, 1.5, 4, '#ddd');
+    }
+  });
+  L.front.push((c) => rect(c, box.x + 14, fy - 10, box.w - 28, 4, WOOD));
+  L.spot('sit', { x: box.x + 24, y: fy - 4, pose: 'sit', facing: 1 });
+  L.spot('sit', { x: box.x + box.w - 24, y: fy - 4, pose: 'sit', facing: -1 });
+  L.take(box.w - 10);
+  L.fillStanding(['stand', 'walk', 'work']);
+  return L.plan({ window: null });
+}
+
+function barroom(L: Layout): RoomPlan {
+  const { box } = L;
+  const fy = box.floor;
+  const counterW = Math.min(110, box.w - 70);
+  const cx = box.x + box.w - counterW - 6;
+  // Bottle shelf and a neon sign behind the counter.
+  L.back.push((c) => {
+    rect(c, cx + 6, box.top + 16, counterW - 12, 3, WOOD_DARK);
+    rect(c, cx + 6, box.top + 32, counterW - 12, 3, WOOD_DARK);
+    for (let i = 0; i * 7 + 10 < counterW - 12; i++) {
+      const col = ['#6fbf73', '#c9873a', '#e8e0c8', '#8b3a3a', '#4a78c2'][hash(box.id, i) % 5];
+      rect(c, cx + 10 + i * 7, box.top + 6, 4, 10, col);
+      rect(c, cx + 11 + i * 7, box.top + 22, 3, 10, col);
+    }
+    const glow = 0.6 + Math.sin(box.t * 2) * 0.2;
+    c.fillStyle = `rgba(255,90,200,${glow})`;
+    c.font = 'bold 9px system-ui, sans-serif';
+    c.textAlign = 'left';
+    c.textBaseline = 'top';
+    c.fillText('BAR', box.x + 10, box.top + 10);
+  });
+  L.spot('work', { x: cx + counterW / 2, y: fy, pose: 'stand', facing: -1 });
+  L.front.push((c) => {
+    rect(c, cx, fy - 22, counterW, 22, '#4a2d22');
+    rect(c, cx - 4, fy - 25, counterW + 6, 4, '#8a5a3a');
+    for (let i = 0; i * 26 + 10 < counterW; i++) circle(c, cx + 12 + i * 26, fy - 28, 2, 'rgba(255,220,140,0.9)');
+  });
+  // Stools in front of the counter, then a couple of small tables.
+  for (let i = 0; i * 26 + 10 < counterW; i++) {
+    const sx = cx + 12 + i * 26;
+    L.back.push((c) => {
+      rect(c, sx - 5, fy - 16, 10, 3, '#2b2b2b');
+      rect(c, sx - 1, fy - 13, 2, 13, '#888');
+    });
+    for (const k of ['social', 'eat'] as const) L.spot(k, { x: sx, y: fy - 3, pose: 'sit', facing: 1 });
+  }
+  for (let x = L.take(40); x !== null && x + 40 < cx; x = L.take(40)) {
+    const tx = x;
+    L.front.push((c) => {
+      rect(c, tx + 16, fy - 18, 10, 2, '#2b2b2b');
+      rect(c, tx + 20, fy - 16, 2, 16, '#555');
+    });
+    L.spot('social', { x: tx + 10, y: fy, pose: 'stand', facing: 1 });
+    L.spot('social', { x: tx + 32, y: fy, pose: 'stand', facing: -1 });
+  }
+  L.fillStanding(['social', 'stand']);
+  return L.plan({ window: null });
+}
+
 export function planRoom(purpose: string, box: RoomBox, groundFloor: boolean): RoomPlan {
   const L = new Layout(box);
   switch (purpose) {
@@ -609,6 +746,11 @@ export function planRoom(purpose: string, box: RoomBox, groundFloor: boolean): R
     case 'ward': return ward(L);
     case 'emergency': return emergency(L);
     case 'cell': return cell(L);
+    case 'classroom': return classroom(L);
+    case 'staffroom': return office(L);
+    case 'gymfloor': return gymfloor(L);
+    case 'lockers': return lockers(L);
+    case 'barroom': return barroom(L);
     default:
       L.fillStanding(['stand', 'walk', 'work', 'social']);
       return L.plan();
@@ -627,6 +769,8 @@ export function wants(action: ActionType | 'transit'): SpotKind[] {
     case 'steal': return ['browse', 'stand'];
     case 'stroll': return ['walk', 'stand'];
     case 'transit': return ['walk', 'stand'];
+    case 'exercise': return ['gym', 'walk', 'stand'];
+    case 'heal': return ['sleep', 'sit', 'stand'];
   }
 }
 

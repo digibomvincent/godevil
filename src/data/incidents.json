@@ -1,0 +1,24 @@
+{
+  "fire": {
+    "name": "火災", "icon": "🔥", "chancePerHour": 0.003, "duration": [1440, 2880],
+    "occupants": { "mood.anxiety": 30, "mood.stress": 20, "mood.happiness": -10 },
+    "everyone": { "mood.anxiety": 4 },
+    "injuryChance": 0.3, "injury": [20, 40]
+  },
+  "blackout": {
+    "name": "停電", "icon": "⚡", "chancePerHour": 0.003, "duration": [120, 360], "radius": 7,
+    "occupants": { "mood.anxiety": 10, "mood.stress": 8 },
+    "everyone": {}
+  },
+  "typhoon": {
+    "name": "颱風", "icon": "🌀", "chancePerHour": 0.008, "seasons": ["summer"], "duration": [720, 1440],
+    "occupants": {},
+    "everyone": { "mood.anxiety": 12, "mood.stress": 6 }
+  },
+  "market": {
+    "name": "股市", "icon": "📈", "chancePerHour": 0.016, "hours": [10, 14], "weekdaysOnly": true,
+    "swing": [5, 10], "minMoney": 300,
+    "up": { "mood.hope": 10, "mood.happiness": 8 },
+    "down": { "mood.anxiety": 15, "mood.happiness": -8 }
+  }
+}

@@ -16,7 +16,10 @@ export type BuildingType =
   | 'restaurant'
   | 'hospital'
   | 'police'
-  | 'park';
+  | 'park'
+  | 'school'
+  | 'gym'
+  | 'bar';
 
 export interface Point {
   x: number;
@@ -90,7 +93,8 @@ export type Location =
   | { kind: 'street'; x: number; y: number }
   | { kind: 'building'; buildingId: Id; floor: number; roomId: Id };
 
-export type ActionType = 'sleep' | 'eat' | 'work' | 'socialize' | 'shop' | 'relax' | 'stroll' | 'steal';
+export type ActionType =
+  | 'sleep' | 'eat' | 'work' | 'socialize' | 'shop' | 'relax' | 'stroll' | 'steal' | 'exercise' | 'heal';
 
 /** Steps still to take before (and including) doing the action. */
 export type Step =
@@ -136,7 +140,12 @@ export interface Modifier {
 }
 
 /** What two people are to each other; plain acquaintances have no tie, only affinity. */
-export type Tie = 'family' | 'partner' | 'friend' | 'enemy' | 'ex';
+export type Tie = 'family' | 'spouse' | 'partner' | 'friend' | 'enemy' | 'ex';
+
+/** Couples: dating partners or married spouses. */
+export function isCouple(tie: Tie | undefined): boolean {
+  return tie === 'partner' || tie === 'spouse';
+}
 
 /** A short visible beat between people (a chat, a quarrel, falling in love). */
 export interface Moment {
@@ -154,6 +163,8 @@ export interface Resident {
   homeBuildingId: Id;
   homeRoomId: Id;
   needs: Needs;
+  /** 0–100; drops with illness and injury, recovers with rest and treatment. */
+  health: number;
   traits: Traits;
   mood: Mood;
   money: number;
@@ -163,6 +174,10 @@ export interface Resident {
   relations: Record<Id, number>;
   /** Named relationships (symmetric). */
   ties: Record<Id, Tie>;
+  /** Consecutive-ish days of misery; enough of them and the resident leaves town. */
+  misery: number;
+  /** When the current relationship (partner or spouse) started. */
+  coupledAt?: number;
   /** What is visibly going on between this resident and someone else right now. */
   moment: Moment | null;
   location: Location;
@@ -193,6 +208,16 @@ export interface Player {
   cooldowns: Record<string, number>;
 }
 
+/** Something happening to the city or a building for a while (fire, blackout, typhoon). */
+export interface Incident {
+  id: Id;
+  type: 'fire' | 'blackout' | 'typhoon';
+  /** Buildings affected (closed, or dark in a blackout); empty for the whole city. */
+  buildingIds: Id[];
+  start: number;
+  until: number;
+}
+
 export interface World {
   /** In-game minutes since day 1 00:00. */
   time: number;
@@ -202,6 +227,10 @@ export interface World {
   buildings: Record<Id, Building>;
   residents: Record<Id, Resident>;
   events: GameEvent[];
+  /** Ongoing incidents (removed when they end). */
+  incidents: Incident[];
+  /** Counter for new resident ids (newborns, newcomers). */
+  nextId: number;
   player: Player;
 }
 
@@ -256,4 +285,21 @@ export function addStat(r: Resident, path: StatPath, delta: number): void {
   const [group, key] = path.split('.') as ['needs' | 'mood', string];
   const obj = r[group] as unknown as Record<string, number>;
   obj[key] = clamp(obj[key] + delta);
+}
+
+/**
+ * Whether a building is shut by something happening in the city (a fire, a blackout, a typhoon).
+ * Lives here, with the world data, so actions and rendering can both ask.
+ */
+export function isClosed(world: World, b: Building): boolean {
+  for (const i of world.incidents) {
+    if (i.until <= world.time) continue;
+    // A blackout darkens homes but people can still live in them; the hospital has a generator.
+    if (i.buildingIds.includes(b.id)) {
+      if (i.type === 'blackout' && (b.type === 'apartment' || b.type === 'hospital')) continue;
+      return true;
+    }
+    if (i.type === 'typhoon' && b.type !== 'apartment' && b.type !== 'hospital' && b.type !== 'police') return true;
+  }
+  return false;
 }

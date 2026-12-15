@@ -6,12 +6,17 @@ import { generateWorld } from './sim/cityGen';
 import { castSpell, chooseSide } from './sim/commands';
 import { DRAMA_CHRONICLE } from './sim/events';
 import { spellById } from './sim/spells';
+import { Rng } from './sim/rng';
+import { deserialize } from './sim/save';
+import { type IncidentType, startIncident } from './sim/systems/incidents';
 import { step } from './sim/tick';
+import { dayOf } from './sim/time';
 import type { GameEvent, Side, World } from './sim/world';
 import { ChronicleView, stamp } from './ui/chronicle';
 import { Director, type Focus } from './ui/director';
 import { FollowCard } from './ui/followCard';
 import { Hud, SIDE_LABEL, type Speed } from './ui/hud';
+import { AUTO_SLOT, SaveMenu, saveStore } from './ui/saveMenu';
 import { SectionPanel } from './ui/sectionPanel';
 import { SidePicker } from './ui/sidePicker';
 import { SpellBar } from './ui/spellBar';
@@ -24,6 +29,7 @@ const targetHint = document.querySelector<HTMLDivElement>('#targethint')!;
 const topbar = document.querySelector<HTMLDivElement>('#topbar')!;
 const caption = document.querySelector<HTMLDivElement>('#caption')!;
 const directorBtn = document.querySelector<HTMLButtonElement>('#director')!;
+const saveBtn = document.querySelector<HTMLButtonElement>('#savebtn')!;
 
 const params = new URLSearchParams(location.search);
 let seed = Number(params.get('seed')) || Math.floor(Math.random() * 1e6);
@@ -72,10 +78,37 @@ const panel = new SectionPanel(
   () => fitView(),
 );
 const spellBar = new SpellBar((id) => startSpell(id));
-const picker = new SidePicker((side) => startGame(side));
+const picker = new SidePicker(
+  (side) => startGame(side),
+  () => continueAutosave(),
+  () => saves.open(),
+);
+/** Speed to go back to when the save menu closes. */
+let speedBeforeMenu: Speed = 0;
+/** The last game day an autosave was written for. */
+let autosavedDay = 0;
+const saves = new SaveMenu({
+  world: () => world,
+  canSave: () => !picker.isOpen,
+  load: (w) => loadWorld(w),
+  message: (text, kind) => toasts.show(text, kind),
+  toggled: (open) => {
+    if (open) {
+      speedBeforeMenu = speed;
+      speed = 0;
+    } else if (!picker.isOpen) {
+      speed = speedBeforeMenu;
+    }
+  },
+});
+saveBtn.addEventListener('click', () => saves.open());
+// Closing the tab keeps the city: it is what "continue" on the opening screen picks up.
+addEventListener('pagehide', () => {
+  if (!picker.isOpen) saves.autosave(world);
+});
 
 function setSpeed(s: Speed): void {
-  if (picker.isOpen) return;
+  if (picker.isOpen || saves.isOpen) return;
   speed = s;
 }
 
@@ -92,6 +125,7 @@ function placeTopbar(): void {
   const left = `${Math.max(w / 2, half + 10)}px`;
   topbar.style.left = left;
   targetHint.style.left = left;
+  document.querySelector<HTMLDivElement>('#alerts')!.style.left = left;
   // The spell bar and the director's caption sit clear of the chronicle in the bottom-left corner.
   const spellbar = document.querySelector<HTMLDivElement>('#spellbar')!;
   const chronRight = chronicle.collapsed ? 0 : 320;
@@ -111,12 +145,15 @@ function resize(): void {
   fitView();
 }
 
-function newCity(next: number): void {
-  seed = next;
-  world = generateWorld(seed);
-  eventsSeen = 0;
+/** Swap in a city (new or loaded) and clear everything tied to the old one. */
+function resetView(next: World): void {
+  world = next;
+  seed = world.seed;
+  eventsSeen = world.events.length;
+  autosavedDay = dayOf(world.time);
   director.reset();
   chronicle.reset();
+  fx.list.length = 0;
   panTarget = null;
   cancelTargeting();
   unfollow();
@@ -124,8 +161,31 @@ function newCity(next: number): void {
   fitView();
   cam.fit(world.map.width, world.map.height);
   history.replaceState(null, '', `?seed=${seed}`);
+}
+
+function newCity(next: number): void {
+  resetView(generateWorld(next));
   speed = 0;
   picker.open();
+}
+
+/** A loaded city starts paused, so the player can look around first. */
+function loadWorld(next: World): void {
+  resetView(next);
+  picker.close();
+  speed = 0;
+  speedBeforeMenu = 0;
+}
+
+function continueAutosave(): void {
+  const stored = saveStore.read(AUTO_SLOT);
+  if (!stored) return;
+  try {
+    loadWorld(deserialize(stored.data).world);
+    toasts.show('繼續上次的城市。按空白鍵開始。', 'info');
+  } catch (e) {
+    toasts.show(`讀取失敗：${(e as Error).message}`, 'warn');
+  }
 }
 
 function startGame(side: Side): void {
@@ -369,6 +429,10 @@ canvas.addEventListener(
 );
 
 addEventListener('keydown', (e) => {
+  if (saves.isOpen) {
+    if (e.key === 'Escape') saves.close();
+    return;
+  }
   if (picker.isOpen) return;
   const step = 40;
   const pan = (dx: number, dy: number) => {
@@ -481,6 +545,11 @@ function frame(nowMs: number): void {
       n++;
     }
     if (n === 64) tickProgress = 0;
+    // Autosave once a game day, just after midnight.
+    if (dayOf(world.time) !== autosavedDay) {
+      autosavedDay = dayOf(world.time);
+      saves.autosave(world);
+    }
   }
   const now = nowMs / 1000;
   fx.prune(now);
@@ -524,6 +593,15 @@ if (import.meta.env.DEV) {
       addTarget,
       director,
       goToEvent,
+      saves,
+      load: loadWorld,
+      /** Start an incident now: 'fire' | 'blackout' | 'typhoon' | 'market', optionally at a building. */
+      incident(type: IncidentType, buildingId?: string) {
+        const rng = new Rng(world.rngState);
+        const inc = startIncident(world, rng, type, buildingId);
+        world.rngState = rng.getState();
+        return inc;
+      },
     },
   });
 }

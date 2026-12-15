@@ -16,6 +16,11 @@ export interface Look {
   longHair: boolean;
 }
 
+/** Drawing scale by age: toddlers are half size, teenagers nearly grown. */
+export function sizeOf(r: Resident): number {
+  return r.age >= 16 ? 1 : 0.5 + (r.age / 16) * 0.45;
+}
+
 export function lookOf(r: Resident): Look {
   const h = hash(r.id, 'look');
   return {
@@ -45,10 +50,12 @@ export function drawFigure(
   facing: 1 | -1,
   t: number,
   phase: number,
+  /** Size: 1 for adults; children are drawn smaller. */
+  size = 1,
 ): { hx: number; hy: number } {
   ctx.save();
   ctx.translate(x, y);
-  ctx.scale(facing, 1);
+  ctx.scale(facing * size, size);
   let head: { x: number; y: number };
   switch (pose) {
     case 'lie':
@@ -62,7 +69,7 @@ export function drawFigure(
       head = standing(ctx, look, pose, t, phase);
   }
   ctx.restore();
-  return { hx: x + head.x * facing, hy: y + head.y };
+  return { hx: x + head.x * facing * size, hy: y + head.y * size };
 }
 
 function standing(ctx: Ctx, look: Look, pose: Pose, t: number, phase: number): { x: number; y: number } {

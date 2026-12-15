@@ -16,7 +16,11 @@
 - `sim/systems/power.ts`：力量回補（神看希望、魔看焦慮/慾望，超過 50 才有貢獻）；`Modifier` 放在居民身上、到期自動移除
 - `sim/systems/social.ts`：同房間的人會聊天或吵架，改變好感；好感跨過門檻就變朋友／仇人，好朋友會告白成戀人，戀人吵翻就分手。關係標籤存在 `Resident.ties`（對稱），短暫互動（💬❤️💢）存在 `Resident.moment`
 - `sim/events.ts`：`logEvent`／`tell` 記錄事件；戲劇分數 1–3 丟掉、4–6 進人生紀錄、7+ 進城市大事記並吸引導演鏡頭。事件文字樣板放 `data/stories.json`
+- `sim/time.ts`：曆法（一週 7 天、一季 7 天、一年 28 天，第 1 天是週一）、`solarHour` 把各季日出日落換算成 6:00／18:00 給畫面用；`jobs.json` 的 `days: "weekdays"` 表示週末放假
+- `sim/systems/life.ts`：每天午夜的人生大事——新年長一歲（6 歲上學、22 歲畢業、65 歲退休）、生病與死亡、戀人結婚、夫妻生子、失業者找工作、悲慘的人搬走、城市吸引新居民（上限 `MAX_POPULATION`）；`sim/homes.ts` 處理住處（空屋、搬家、`removeResident` 清掉一個人的所有關聯）
+- `sim/systems/incidents.ts` + `data/incidents.json`：每遊戲小時擲骰的隨機事件（火災、停電、颱風、股市）；進行中的事件存在 `World.incidents`，`isClosed` 決定哪些建築暫停開放；畫面效果在 `render/hazards.ts`
+- `sim/save.ts`：存檔格式（`SAVE_VERSION`）與 `migrate` 補齊舊存檔缺的欄位，World 欄位有增減時要一起改；`ui/saveMenu.ts` 是 💾 選單（localStorage 三格 + 自動存檔 + 匯出匯入）
 - `ui/director.ts`：導演模式的選鏡邏輯（不碰 DOM，有測試）；`ui/chronicle.ts`：大事記面板
 - `render/fx.ts`：施法的視覺回饋（爆光、飄字、全城波紋、光環），不進 World
 - `render/`：只讀 World 畫圖；`ui/`：DOM 面板；`main.ts`：遊戲迴圈與輸入
-- 開發模式下瀏覽器 console 有 `city`（`city.world`、`city.skip(分鐘)`、`city.follow(id)`、`city.cast(法術id, [居民id])`、`city.startSpell(id)` + `city.addTarget(id)` 模擬點選、`city.director`、`city.goToEvent(e)`），方便快轉測試
+- 開發模式下瀏覽器 console 有 `city`（`city.world`、`city.skip(分鐘)`、`city.follow(id)`、`city.cast(法術id, [居民id])`、`city.startSpell(id)` + `city.addTarget(id)` 模擬點選、`city.director`、`city.goToEvent(e)`、`city.incident('fire'|'blackout'|'typhoon'|'market', [建築id])`、`city.load(world)`），方便快轉測試

@@ -11,6 +11,9 @@ export const MATERIAL: Record<BuildingType, { shell: string; wall: string; floor
   hospital: { shell: '#e4ebee', wall: '#eaf3f1', floor: '#c9d6d4', trim: '#bcd0d6' },
   police: { shell: '#34446e', wall: '#dfe4ec', floor: '#8a8e96', trim: '#b8c0cf' },
   park: { shell: '#6fae5f', wall: '#ffffff', floor: '#6fae5f', trim: '#ffffff' },
+  school: { shell: '#c98a4b', wall: '#f3ecd8', floor: '#b08a5c', trim: '#e6cf9f' },
+  gym: { shell: '#3f7f7b', wall: '#e3ecec', floor: '#4a4f57', trim: '#b9d4d2' },
+  bar: { shell: '#3a2440', wall: '#4b3046', floor: '#3a2a22', trim: '#8a5a7a' },
 };
 
 type Stop = [number, string, string];
@@ -116,7 +119,7 @@ export function drawShell(ctx: Ctx, b: Building, x0: number, x1: number, top: nu
   const m = MATERIAL[b.type];
   rect(ctx, x0, top, x1 - x0, bottom - top, m.shell);
   // Texture.
-  if (b.type === 'apartment' || b.type === 'restaurant') {
+  if (b.type === 'apartment' || b.type === 'restaurant' || b.type === 'school') {
     for (let y = top + 4; y < bottom; y += 5) {
       line(ctx, x0, y, x1, y, shade(m.shell, -0.1), 0.6);
     }
@@ -195,6 +198,28 @@ export function drawRoof(ctx: Ctx, b: Building, x0: number, x1: number, roofY: n
       rrect(ctx, lx, roofY - 18, 12, 9, 3, Math.sin(t * 5) > 0 ? '#3b6cff' : '#ff3b4a');
       break;
     }
+    case 'school': {
+      sign('學校', '#2f5a46', '#d8ffe8');
+      // Flag pole.
+      const fx = x1 - 18;
+      rect(ctx, fx, roofY - 64, 2, 56, '#888');
+      const wave = Math.sin(t * 3) * 2;
+      ctx.fillStyle = '#d9423b';
+      ctx.beginPath();
+      ctx.moveTo(fx + 2, roofY - 63);
+      ctx.lineTo(fx + 20, roofY - 58 + wave);
+      ctx.lineTo(fx + 2, roofY - 52);
+      ctx.fill();
+      break;
+    }
+    case 'gym':
+      sign('健身房', '#16615d', '#9ffff4');
+      break;
+    case 'bar': {
+      const glow = night ? '#ff6ad5' : '#fff';
+      sign('酒吧', '#24102a', glow);
+      break;
+    }
     case 'apartment': {
       if (s % 2) {
         const ax = x0 + 20 + (s % 40);
@@ -211,8 +236,8 @@ export function drawRoof(ctx: Ctx, b: Building, x0: number, x1: number, roofY: n
 
 /** Shop awning above the ground floor. */
 export function drawAwning(ctx: Ctx, b: Building, x0: number, x1: number, y: number): void {
-  if (b.type !== 'shop' && b.type !== 'restaurant') return;
-  const colors = b.type === 'shop' ? ['#2f8f5b', '#f4f1e8'] : ['#a83a32', '#f4e6d4'];
+  if (b.type !== 'shop' && b.type !== 'restaurant' && b.type !== 'bar') return;
+  const colors = b.type === 'shop' ? ['#2f8f5b', '#f4f1e8'] : b.type === 'bar' ? ['#2a1430', '#7a2f6b'] : ['#a83a32', '#f4e6d4'];
   const w = x1 - x0;
   const n = Math.max(4, Math.round(w / 14));
   for (let i = 0; i < n; i++) {

@@ -1,10 +1,12 @@
 import roomData from '../data/rooms.json';
+import { incidentAt, typhoonNow } from '../sim/systems/incidents';
+import { drawFlames, drawRain, drawSmoke, hazardTag } from './hazards';
 import { contribution } from '../sim/systems/power';
-import { hourOf } from '../sim/time';
+import { solarHour } from '../sim/time';
 import type { ActionType, Building, Resident, World } from '../sim/world';
 import { type Ctx, rect, rrect, shade } from './cutaway/draw';
 import { MATERIAL, drawAwning, drawRoof, drawShell, drawSky, drawSkyline, drawStreet, skyAt } from './cutaway/exterior';
-import { type Pose, drawFigure, lookOf } from './cutaway/figure';
+import { type Pose, drawFigure, lookOf, sizeOf } from './cutaway/figure';
 import { planPark } from './cutaway/park';
 import { type RoomBox, type RoomPlan, type Spot, planRoom, wants } from './cutaway/rooms';
 import { SIDE_COLOR, drawAura } from './fx';
@@ -60,9 +62,13 @@ export function drawSection(
   pad = 0,
 ): FigureMark[] {
   const height = sectionHeight(b);
-  const hour = hourOf(world.time);
+  const hour = solarHour(world.time);
   const dark = darkness(hour);
   const park = b.type === 'park';
+  const fire = incidentAt(world, b.id, 'fire');
+  // In a blackout every room is as dark as night and no lamp comes on (the hospital has a generator).
+  const powerOut = !!incidentAt(world, b.id, 'blackout') && b.type !== 'hospital';
+  const roomDark = powerOut ? Math.max(dark, 0.62) : dark;
   const x0 = park ? 0 : GUTTER;
   const x1 = park ? width : width - 8;
   const groundY = height - STREET;
@@ -117,7 +123,7 @@ export function drawSection(
         }
         const box: RoomBox = {
           x, w, top: roomTop, floor: floorY, buildingType: b.type, buildingFloors: b.floors.length,
-          level: f.level, id: room.id, dark, lit: awake, doing, t,
+          level: f.level, id: room.id, dark: roomDark, lit: awake && !powerOut, doing, t,
         };
         const plan = planRoom(room.purpose, box, f.level === b.floors[0].level);
         ctx.save();
@@ -127,7 +133,13 @@ export function drawSection(
         if (!plan.open) paintInterior(ctx, b, box, plan, hour);
         paintRoom(ctx, world, plan, people, t, marks, bubbles);
         paintLight(ctx, box, plan);
-        label(ctx, ROOM_NAMES[room.purpose]?.name ?? room.purpose, x + 5, roomTop + 4, dark, awake || !!plan.open);
+        label(ctx, ROOM_NAMES[room.purpose]?.name ?? room.purpose, x + 5, roomTop + 4, roomDark, awake || !!plan.open);
+        if (fire) {
+          // Some rooms are ablaze, the rest filled with smoke.
+          const ablaze = hash(room.id, 'fire') % 5 < 3;
+          rect(ctx, x, roomTop, w, floorY - roomTop, ablaze ? 'rgba(60,25,10,0.35)' : 'rgba(45,42,46,0.55)');
+          if (ablaze) drawFlames(ctx, x, roomTop, w, floorY - roomTop, (floorY - roomTop) * 0.45, t, room.id);
+        }
         ctx.restore();
         if (i > 0 && !plan.open) rect(ctx, x - 1.5, roomTop, 3, floorY - roomTop, shade(MATERIAL[b.type].shell, -0.1));
         x += w;
@@ -138,9 +150,17 @@ export function drawSection(
     }
     drawRoof(ctx, b, x0, x1, openTop ? floorTop(b, topFloor.level) + FLOOR_H - SLAB : top, dark, t);
     drawAwning(ctx, b, x0 - 4, x1 + 4, floorTop(b, b.floors[0].level) - 2);
+    const roofY = openTop ? floorTop(b, topFloor.level) + FLOOR_H - SLAB : top;
+    if (fire) {
+      drawSmoke(ctx, (x0 + x1) / 2, roofY - 10, (x1 - x0) * 0.6, t, b.id);
+      hazardTag(ctx, '🔥 火災中・暫停開放', (x0 + x1) / 2, roofY - 36, 'rgba(190,40,20,0.92)', 13);
+    } else if (powerOut) {
+      hazardTag(ctx, '⚡ 停電中', (x0 + x1) / 2, roofY - 36, 'rgba(60,60,90,0.92)', 13);
+    }
   }
 
   drawStreet(ctx, width, groundY, STREET, dark, t);
+  if (typhoonNow(world)) drawRain(ctx, 0, -pad, width, height + pad, t);
 
   // Speech/thought bubbles and the selection marker go on top of everything.
   for (const { r, x, y } of bubbles) bubble(ctx, r, x, y, r.id === selectedId, t, world.time);
@@ -240,7 +260,7 @@ function paintRoom(
     }
     const spell = r.modifiers.find((m) => m.side);
     if (spell?.side) drawAura(ctx, x, spot.y - (pose === 'lie' ? 6 : 16), 26, spell.side, t + phase);
-    const head = drawFigure(ctx, lookOf(r), pose, x, spot.y, facing, t, phase);
+    const head = drawFigure(ctx, lookOf(r), pose, x, spot.y, facing, t, phase, sizeOf(r));
     marks.push({ id: r.id, x: head.hx, y: head.hy + 10, r: 14 });
     sparkles(ctx, head.hx, head.hy, contribution(world, r), world.player.side, t, phase);
     bubbles.push({ r, x: head.hx, y: head.hy });

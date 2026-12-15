@@ -1,3 +1,4 @@
+import type { Season } from '../sim/time';
 import type { ActionType, BuildingType, Moment } from '../sim/world';
 
 export const JOB_COLOR: Record<string, string> = {
@@ -9,6 +10,11 @@ export const JOB_COLOR: Record<string, string> = {
   freelancer: '#a66cc1',
   student: '#35c46a',
   unemployed: '#98a2a8',
+  teacher: '#e07b39',
+  coach: '#16a6a0',
+  bartender: '#7a3d8f',
+  retired: '#b9a98f',
+  child: '#ff9fc4',
 };
 
 export const BUILDING_COLOR: Record<BuildingType, string> = {
@@ -19,6 +25,17 @@ export const BUILDING_COLOR: Record<BuildingType, string> = {
   hospital: '#f2f2f2',
   police: '#4a5a8a',
   park: '#6fae5f',
+  school: '#e3a857',
+  gym: '#4fa39d',
+  bar: '#6b3f78',
+};
+
+/** Ground and tree colours through the year. */
+export const SEASON_GROUND: Record<Season, { park: string; empty: string; tree: string }> = {
+  spring: { park: '#74b862', empty: '#cfdca6', tree: '#e7a1b8' },
+  summer: { park: '#5ea652', empty: '#bfd393', tree: '#2f6f30' },
+  autumn: { park: '#9aa65a', empty: '#d6cf9c', tree: '#d0782f' },
+  winter: { park: '#c9d3d6', empty: '#dfe5e6', tree: '#6d7f73' },
 };
 
 /** Icons for visible moments between people. */
@@ -33,6 +50,8 @@ export const ACTION_ICON: Record<ActionType, string> = {
   relax: '📺',
   stroll: '🌳',
   steal: '🤫',
+  exercise: '🏋️',
+  heal: '🩺',
 };
 
 /** 0 in daylight, up to ~0.62 at night, with dusk and dawn ramps. */

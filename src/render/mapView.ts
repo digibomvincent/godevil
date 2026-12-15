@@ -1,10 +1,12 @@
+import { activeIncidents } from '../sim/systems/incidents';
 import { contribution } from '../sim/systems/power';
-import { hourOf } from '../sim/time';
+import { seasonOf, solarHour } from '../sim/time';
 import type { Tile, World } from '../sim/world';
 import type { Camera } from './camera';
 import { Effects, SIDE_COLOR, TextStack, drawAura, drawBurst, drawFloatText, drawWave } from './fx';
+import { drawFlames, drawRain, drawSmoke, hazardTag } from './hazards';
 import { mapPosition } from './positions';
-import { BUILDING_COLOR, JOB_COLOR, MOMENT_ICON, darkness, hash } from './style';
+import { BUILDING_COLOR, JOB_COLOR, MOMENT_ICON, SEASON_GROUND, darkness, hash } from './style';
 
 const TILE_COLOR: Record<Tile, string> = {
   road: '#3b3f4a',
@@ -56,12 +58,13 @@ export function drawMap(
   const x1 = Math.min(map.width - 1, Math.ceil(br.x));
   const y1 = Math.min(map.height - 1, Math.ceil(br.y));
 
+  const ground = SEASON_GROUND[seasonOf(world.time)];
   for (let y = y0; y <= y1; y++) {
     for (let x = x0; x <= x1; x++) {
       const tile = map.tiles[y * map.width + x];
       if (tile === 'building') continue;
       const p = cam.worldToScreen(x, y);
-      ctx.fillStyle = TILE_COLOR[tile];
+      ctx.fillStyle = tile === 'park' || tile === 'empty' ? ground[tile] : TILE_COLOR[tile];
       // +1 px hides hairline seams between tiles.
       ctx.fillRect(Math.floor(p.x), Math.floor(p.y), Math.ceil(s) + 1, Math.ceil(s) + 1);
     }
@@ -77,6 +80,9 @@ export function drawMap(
   }
 
   const buildings = Object.values(world.buildings);
+  const incidents = activeIncidents(world);
+  const burning = new Set(incidents.filter((i) => i.type === 'fire').flatMap((i) => i.buildingIds));
+  const unpowered = new Set(incidents.filter((i) => i.type === 'blackout').flatMap((i) => i.buildingIds));
   for (const b of buildings) {
     const { x, y, w, h } = b.footprint;
     const p = cam.worldToScreen(x, y);
@@ -96,17 +102,19 @@ export function drawMap(
       ctx.strokeRect(p.x, p.y, bw, bh);
       if (b.type === 'hospital') drawCross(ctx, p.x + bw / 2, p.y + bh / 2, Math.min(bw, bh) * 0.35);
     } else {
-      drawTrees(ctx, world.seed, b.footprint, cam);
+      drawTrees(ctx, world.seed, b.footprint, cam, SEASON_GROUND[seasonOf(world.time)]);
     }
   }
 
   // Night falls over the city; lit windows and people stay readable on top.
-  const dark = darkness(hourOf(world.time));
+  const dark = darkness(solarHour(world.time));
   if (dark > 0) {
     ctx.fillStyle = `rgba(8,12,35,${dark})`;
     ctx.fillRect(0, 0, full.w, full.h);
     for (const b of buildings) {
-      if (b.type !== 'park') drawWindows(ctx, cam, b.id, b.footprint, occupants.get(b.id) ?? 0, b.floors.length, dark);
+      if (b.type !== 'park' && !unpowered.has(b.id) && !burning.has(b.id)) {
+        drawWindows(ctx, cam, b.id, b.footprint, occupants.get(b.id) ?? 0, b.floors.length, dark);
+      }
     }
   }
 
@@ -147,9 +155,41 @@ export function drawMap(
     }
   }
 
+  drawHazards(ctx, world, cam, opts.now, burning, unpowered);
   const marks = drawResidents(ctx, world, cam, opts);
+  if (incidents.some((i) => i.type === 'typhoon')) drawRain(ctx, 0, 0, full.w, full.h, opts.now);
   drawEffects(ctx, world, cam, opts);
   return marks;
+}
+
+/** Burning buildings get flames and smoke; blacked-out ones go dim with a notice. */
+function drawHazards(
+  ctx: CanvasRenderingContext2D,
+  world: World,
+  cam: Camera,
+  now: number,
+  burning: Set<string>,
+  unpowered: Set<string>,
+): void {
+  const s = cam.scale;
+  for (const id of unpowered) {
+    const { x, y, w, h } = world.buildings[id].footprint;
+    const p = cam.worldToScreen(x, y);
+    if (!onScreen(cam, p.x, p.y, w * s, h * s)) continue;
+    ctx.fillStyle = 'rgba(10,12,25,0.45)';
+    ctx.fillRect(p.x, p.y, w * s, h * s);
+    if (s >= 6) hazardTag(ctx, '⚡ 停電', p.x + (w * s) / 2, p.y + s * 0.7, 'rgba(60,60,90,0.9)', Math.min(13, s * 0.6));
+  }
+  for (const id of burning) {
+    const { x, y, w, h } = world.buildings[id].footprint;
+    const p = cam.worldToScreen(x, y);
+    if (!onScreen(cam, p.x - w * s, p.y - h * s * 2, w * s * 3, h * s * 3)) continue;
+    ctx.fillStyle = 'rgba(40,20,10,0.35)';
+    ctx.fillRect(p.x, p.y, w * s, h * s);
+    drawFlames(ctx, p.x, p.y, w * s, h * s * 0.9, Math.max(4, s * 1.1), now, id);
+    drawSmoke(ctx, p.x + (w * s) / 2, p.y + s * 0.5, w * s, now, id);
+    if (s >= 6) hazardTag(ctx, '🔥 火災', p.x + (w * s) / 2, p.y + h * s - s * 0.6, 'rgba(190,40,20,0.92)', Math.min(13, s * 0.6));
+  }
 }
 
 /** Spell feedback on the map: bursts and floating text at the target, city-wide waves. */
@@ -203,7 +243,7 @@ function drawResidents(ctx: CanvasRenderingContext2D, world: World, cam: Camera,
     ctx.strokeStyle = 'rgba(0,0,0,0.7)';
     ctx.lineWidth = 1;
     ctx.beginPath();
-    ctx.arc(p.x, p.y, radius, 0, Math.PI * 2);
+    ctx.arc(p.x, p.y, r.age < 16 ? radius * 0.75 : radius, 0, Math.PI * 2);
     ctx.fill();
     ctx.stroke();
     const m = r.moment;
@@ -313,11 +353,12 @@ function drawTrees(
   seed: number,
   f: { x: number; y: number; w: number; h: number },
   cam: Camera,
+  ground: { park: string; tree: string },
 ): void {
   const g = cam.worldToScreen(f.x, f.y);
-  ctx.fillStyle = TILE_COLOR.park;
+  ctx.fillStyle = ground.park;
   ctx.fillRect(g.x, g.y, f.w * cam.scale, f.h * cam.scale);
-  ctx.fillStyle = '#3f7d3a';
+  ctx.fillStyle = ground.tree;
   for (let y = f.y; y < f.y + f.h; y++) {
     for (let x = f.x; x < f.x + f.w; x++) {
       if (hash(seed, x, y) % 3 !== 0) continue;

@@ -1,5 +1,6 @@
+import { INCIDENTS, activeIncidents } from '../sim/systems/incidents';
 import { POWER_MAX, powerRate } from '../sim/systems/power';
-import { dayOf, formatClock, hourOf } from '../sim/time';
+import { SEASON_NAMES, WEEKDAY_NAMES, dayOf, daylight, formatClock, hourOf, seasonOf, weekdayOf, yearOf } from '../sim/time';
 import type { World } from '../sim/world';
 
 export const SPEEDS = [0, 1, 4, 16] as const;
@@ -10,6 +11,8 @@ export const SIDE_LABEL = { god: { icon: '😇', name: '神', source: '希望' }
 /** Top bar: clock, power meter and speed buttons. */
 export class Hud {
   private clock = document.querySelector<HTMLSpanElement>('#clock')!;
+  private alerts = document.querySelector<HTMLDivElement>('#alerts')!;
+  private alertKey = '';
   private buttons = [...document.querySelectorAll<HTMLButtonElement>('#speed button')];
   private power = document.querySelector<HTMLDivElement>('#power')!;
   private side = this.power.querySelector<HTMLSpanElement>('.side')!;
@@ -25,9 +28,13 @@ export class Hud {
 
   update(world: World, speed: Speed): void {
     const h = hourOf(world.time);
-    const icon = h >= 6 && h < 18 ? '☀️' : '🌙';
-    this.clock.textContent = `${icon} 第 ${dayOf(world.time)} 天 ${formatClock(world.time)}`;
+    const [rise, set] = daylight(world.time);
+    const icon = h >= rise && h < set ? '☀️' : '🌙';
+    const t = world.time;
+    this.clock.textContent = `${icon} ${SEASON_NAMES[seasonOf(t)]} · 第 ${dayOf(t)} 天 ${WEEKDAY_NAMES[weekdayOf(t)]} ${formatClock(t)}`;
+    this.clock.title = `第 ${yearOf(t)} 年${SEASON_NAMES[seasonOf(t)]}季（每季 7 天、一年 28 天，每過一年居民長一歲）`;
     for (const btn of this.buttons) btn.classList.toggle('active', Number(btn.dataset.speed) === speed);
+    this.updateAlerts(world);
 
     const p = world.player;
     const label = SIDE_LABEL[p.side];
@@ -38,5 +45,25 @@ export class Hud {
     const rate = powerRate(world);
     this.rate.textContent = `+${rate.toFixed(1)}/時`;
     this.power.title = `力量來自居民的${label.source}：超過門檻的居民每小時為你產生點數。目前每遊戲小時 +${rate.toFixed(2)} 點。`;
+  }
+
+  /** Chips for incidents going on now, e.g. 🔥 火災 · 咖啡店 (hover for when it ends). */
+  private updateAlerts(world: World): void {
+    const list = activeIncidents(world);
+    const key = list.map((i) => i.id).join(',');
+    if (key === this.alertKey) return;
+    this.alertKey = key;
+    this.alerts.replaceChildren(
+      ...list.map((i) => {
+        const chip = document.createElement('span');
+        const cfg = INCIDENTS[i.type];
+        const where = i.type === 'fire' ? ` · ${world.buildings[i.buildingIds[0]]?.name ?? ''}` : '';
+        chip.className = i.type;
+        chip.textContent = `${cfg.icon} ${cfg.name}${where}`;
+        chip.title = `預計 ${formatClock(i.until)}（第 ${dayOf(i.until)} 天）結束`;
+        return chip;
+      }),
+    );
+    this.alerts.hidden = list.length === 0;
   }
 }

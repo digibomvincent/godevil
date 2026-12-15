@@ -53,7 +53,7 @@ export function generateResidents(
     let job: Job;
     let workplaceId: Id | null;
     if (age < 22) job = JOBS.student;
-    else if (age >= 65) job = JOBS.unemployed;
+    else if (age >= 65) job = JOBS.retired;
     else if (nextStaff < staffing.length) job = staffing[nextStaff].job;
     else job = weightedPick(rng, adultJobs);
     if (age >= 22 && age < 65 && nextStaff < staffing.length) {
@@ -62,11 +62,8 @@ export function generateResidents(
       workplaceId = pickWorkplace(rng, all, job, home.building.id);
     }
 
-    // `|| 0` turns -0 into 0 so the world survives a JSON round trip unchanged.
-    const trait = () => Math.round((rng.next() * 2 - 1) * 100) / 100 || 0;
-    const need = (min: number, max: number) => rng.int(min, max);
     const id = `r${i}`;
-    residents[id] = {
+    residents[id] = createResident(rng, {
       id,
       name: uniqueName(rng, usedNames),
       age,
@@ -74,30 +71,10 @@ export function generateResidents(
       workplaceId,
       homeBuildingId: home.building.id,
       homeRoomId: home.room.id,
-      needs: { hunger: need(45, 70), energy: need(55, 80), social: need(50, 90), safety: 100, fun: need(50, 90) },
-      traits: { diligence: trait(), kindness: trait(), courage: trait(), faith: trait(), desire: trait() },
-      mood: { happiness: need(50, 75), stress: need(15, 40), hope: need(25, 55), anxiety: need(15, 40), desire: need(20, 50) },
+      homeFloor: home.floor,
       money: job.id === 'student' ? rng.int(300, 900) : rng.int(1500, 6000),
-      wageFactor: 1,
-      relations: {},
-      ties: {},
-      moment: null,
-      location: { kind: 'building', buildingId: home.building.id, floor: home.floor, roomId: home.room.id },
-      action: {
-        type: 'sleep',
-        label: '睡覺',
-        buildingId: home.building.id,
-        floor: home.floor,
-        roomId: home.room.id,
-        cost: 0,
-        duration: null,
-        steps: [{ kind: 'do' }],
-        startedAt: time,
-      },
-      lastDecision: time,
-      modifiers: [],
-      history: [],
-    };
+      time,
+    });
   }
   bondHouseholds(residents, rng);
   return residents;
@@ -118,8 +95,8 @@ function bondHouseholds(residents: Record<Id, Resident>, rng: Rng): void {
         const b = people[j];
         const couple =
           a.age >= 22 && b.age >= 22 && Math.abs(a.age - b.age) <= 12 &&
-          !Object.values(a.ties).includes('partner') && !Object.values(b.ties).includes('partner');
-        const tie = couple ? 'partner' : 'family';
+          !Object.values(a.ties).includes('spouse') && !Object.values(b.ties).includes('spouse');
+        const tie = couple ? 'spouse' : 'family';
         a.ties[b.id] = b.ties[a.id] = tie;
         a.relations[b.id] = rng.int(couple ? 55 : 50, couple ? 85 : 75);
         b.relations[a.id] = rng.int(couple ? 55 : 50, couple ? 85 : 75);
@@ -128,10 +105,69 @@ function bondHouseholds(residents: Record<Id, Resident>, rng: Rng): void {
   }
 }
 
-/** Minimum staff per workplace building type. */
-const MIN_STAFF: Partial<Record<string, number>> = { office: 2, hospital: 2, police: 2, shop: 1, restaurant: 1 };
+export interface NewResident {
+  id: Id;
+  name: string;
+  age: number;
+  jobId: string;
+  workplaceId: Id | null;
+  homeBuildingId: Id;
+  homeRoomId: Id;
+  homeFloor: number;
+  money: number;
+  time: number;
+  /** Start somewhere other than asleep at home (e.g. arriving on a street corner). */
+  arriving?: { x: number; y: number };
+}
 
-function weightedPick(rng: Rng, jobs: Job[]): Job {
+/** A fresh resident with random personality and moods. */
+export function createResident(rng: Rng, o: NewResident): Resident {
+  // `|| 0` turns -0 into 0 so the world survives a JSON round trip unchanged.
+  const trait = () => Math.round((rng.next() * 2 - 1) * 100) / 100 || 0;
+  const need = (min: number, max: number) => rng.int(min, max);
+  const atHome = { kind: 'building' as const, buildingId: o.homeBuildingId, floor: o.homeFloor, roomId: o.homeRoomId };
+  return {
+    id: o.id,
+    name: o.name,
+    age: o.age,
+    jobId: o.jobId,
+    workplaceId: o.workplaceId,
+    homeBuildingId: o.homeBuildingId,
+    homeRoomId: o.homeRoomId,
+    health: need(80, 100),
+    needs: { hunger: need(45, 70), energy: need(55, 80), social: need(50, 90), safety: 100, fun: need(50, 90) },
+    traits: { diligence: trait(), kindness: trait(), courage: trait(), faith: trait(), desire: trait() },
+    mood: { happiness: need(50, 75), stress: need(15, 40), hope: need(25, 55), anxiety: need(15, 40), desire: need(20, 50) },
+    money: o.money,
+    wageFactor: 1,
+    relations: {},
+    ties: {},
+    moment: null,
+    misery: 0,
+    location: o.arriving ? { kind: 'street', x: o.arriving.x, y: o.arriving.y } : atHome,
+    action: o.arriving
+      ? null
+      : {
+          type: 'sleep',
+          label: '睡覺',
+          buildingId: o.homeBuildingId,
+          floor: o.homeFloor,
+          roomId: o.homeRoomId,
+          cost: 0,
+          duration: null,
+          steps: [{ kind: 'do' }],
+          startedAt: o.time,
+        },
+    lastDecision: o.time,
+    modifiers: [],
+    history: [],
+  };
+}
+
+/** Minimum staff per workplace building type. */
+export const MIN_STAFF: Partial<Record<string, number>> = { office: 2, hospital: 2, police: 2, shop: 1, restaurant: 1, school: 2, gym: 1, bar: 1 };
+
+export function weightedPick(rng: Rng, jobs: Job[]): Job {
   const total = jobs.reduce((s, j) => s + j.weight, 0);
   let r = rng.next() * total;
   for (const j of jobs) {
@@ -141,15 +177,15 @@ function weightedPick(rng: Rng, jobs: Job[]): Job {
   return jobs[jobs.length - 1];
 }
 
-function pickWorkplace(rng: Rng, all: Building[], job: Job, homeId: Id): Id | null {
+export function pickWorkplace(rng: Rng, all: Building[], job: Job, homeId: Id): Id | null {
   if (job.workplace === null) return null;
   if (job.workplace === 'home') return homeId;
   return rng.pick(all.filter((b) => b.type === job.workplace)).id;
 }
 
-function uniqueName(rng: Rng, used: Set<string>): string {
+export function uniqueName(rng: Rng, used: Set<string>, surname?: string): string {
   for (let tries = 0; tries < 100; tries++) {
-    const name = rng.pick(names.surnames) + rng.pick(names.given);
+    const name = (surname ?? rng.pick(names.surnames)) + rng.pick(names.given);
     if (!used.has(name)) {
       used.add(name);
       return name;

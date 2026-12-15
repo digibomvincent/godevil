@@ -1,6 +1,7 @@
 import { tell } from '../events';
 import type { Rng } from '../rng';
-import { type ActionType, type Id, type Moment, type Resident, type Tie, type World, addStat, clamp } from '../world';
+import { relocate } from '../homes';
+import { type ActionType, type Id, type Moment, type Resident, type Tie, type World, addStat, clamp, isCouple } from '../world';
 
 /**
  * Chance per minute that someone doing this strikes up a conversation with somebody
@@ -33,7 +34,7 @@ export function updateSocial(world: World, rng: Rng): void {
   for (const r of Object.values(world.residents)) {
     if (r.moment && r.moment.until <= world.time) r.moment = null;
     const a = r.action;
-    if (!a || a.startedAt < 0 || !TALK_RATE[a.type]) continue;
+    if (!a || a.startedAt < 0 || !TALK_RATE[a.type] || r.age < 6) continue;
     if (r.location.kind !== 'building' || r.location.roomId !== a.roomId) continue;
     const list = rooms.get(a.roomId);
     if (list) list.push(r);
@@ -46,11 +47,19 @@ export function updateSocial(world: World, rng: Rng): void {
       for (let j = i + 1; j < people.length; j++) {
         const a = people[i];
         const b = people[j];
-        const rate = ((TALK_RATE[a.action!.type] ?? 0) + (TALK_RATE[b.action!.type] ?? 0)) / 2;
+        let rate = ((TALK_RATE[a.action!.type] ?? 0) + (TALK_RATE[b.action!.type] ?? 0)) / 2;
+        // Enemies keep their distance, and a fresh fight needs time to cool off.
+        if (a.ties[b.id] === 'enemy') rate *= 0.25;
+        if (stillFighting(world, a, b)) continue;
         if (rng.next() < rate * share) interact(world, a, b, rng);
       }
     }
   }
+}
+
+function stillFighting(world: World, a: Resident, b: Resident): boolean {
+  const m = a.moment;
+  return !!m && m.kind === 'fight' && m.withId === b.id && m.until > world.time;
 }
 
 /** Two people in the same room talk: usually they get closer, sometimes it goes wrong. */
@@ -64,7 +73,7 @@ export function interact(world: World, a: Resident, b: Resident, rng: Rng): void
 function chat(world: World, a: Resident, b: Resident, rng: Rng): void {
   const fit = compatibility(a, b);
   for (const [x, y] of [[a, b], [b, a]] as const) {
-    const delta = 2.5 + fit * 4 + x.traits.kindness * 1.5 + (rng.next() * 2 - 1) * 1.5;
+    const delta = 1.8 + fit * 3.5 + x.traits.kindness * 1.5 + (rng.next() * 2 - 1) * 1.5;
     x.relations[y.id] = clampRel(x.relations[y.id] + delta);
     x.needs.social = clamp(x.needs.social + 4);
     addStat(x, 'mood.happiness', a.ties[b.id] ? 1.5 : 0.8);
@@ -94,13 +103,14 @@ export function quarrel(world: World, a: Resident, b: Resident, rng: Rng, minDra
     addStat(x, 'mood.anxiety', blows ? 12 : 4);
     addStat(x, 'mood.happiness', blows ? -15 : -6);
     if (blows) x.needs.safety = clamp(x.needs.safety - 30);
-    setMoment(world, x, 'fight', y.id, 20);
+    setMoment(world, x, 'fight', y.id, blows ? 240 : 45);
   }
 
   if (blows) tell(world, rng, 'fight', [a.id, b.id], a.location);
-  else if (tie === 'partner' || tie === 'family' || tie === 'friend' || before >= FRIEND_AT) {
-    // A squabble between people who love each other is everyday (4); when it was already strained it hurts more (5).
-    const base = before < FRIEND_AT + 10 ? 5 : 4;
+  else if (isCouple(tie) || tie === 'family' || tie === 'friend' || before >= FRIEND_AT) {
+    // A squabble between people who love each other is everyday and soon forgotten (3);
+    // when things were already strained it is remembered (5).
+    const base = before < FRIEND_AT + 10 ? 5 : 3;
     tell(world, rng, 'quarrelClose', [a.id, b.id], a.location, Math.max(base, minDrama) - 5);
   } else {
     // Bickering strangers are forgotten; bickering enemies are not.
@@ -137,16 +147,20 @@ function updateTies(world: World, a: Resident, b: Resident, rng: Rng): void {
   const tie = a.ties[b.id];
   const avg = (a.relations[b.id] + b.relations[a.id]) / 2;
   if (tie === 'family') return;
-  if (tie === 'partner') {
+  if (isCouple(tie)) {
     if (avg < BREAKUP_AT) {
       setTie(a, b, 'ex');
+      delete a.coupledAt;
+      delete b.coupledAt;
       for (const x of [a, b]) {
-        addStat(x, 'mood.happiness', -20);
+        addStat(x, 'mood.happiness', tie === 'spouse' ? -30 : -20);
         addStat(x, 'mood.stress', 12);
         addStat(x, 'mood.anxiety', 10);
         setMoment(world, x, 'sad', x === a ? b.id : a.id, 40);
       }
-      tell(world, rng, 'breakup', [a.id, b.id], a.location);
+      tell(world, rng, tie === 'spouse' ? 'divorce' : 'breakup', [a.id, b.id], a.location);
+      // A divorced couple stops sharing a home: one of them finds another place (or leaves town).
+      if (tie === 'spouse' && a.homeRoomId === b.homeRoomId) relocate(world, rng, b.traits.courage > a.traits.courage ? b : a, '離婚後搬了出去');
     }
     return;
   }
@@ -180,6 +194,7 @@ function maybeConfess(world: World, a: Resident, b: Resident, rng: Rng): void {
   const yes = clamp((asked.relations[asker.id] - 35) / 40 + compatibility(a, b) * 0.1, 0, 0.95);
   if (rng.next() < yes) {
     setTie(a, b, 'partner');
+    a.coupledAt = b.coupledAt = world.time;
     for (const x of [a, b]) {
       const y = x === a ? b : a;
       x.relations[y.id] = clampRel(x.relations[y.id] + 10);
@@ -206,7 +221,7 @@ export function fadeRelations(world: World): void {
     for (const [id, v] of Object.entries(r.relations)) {
       const tie = r.ties[id];
       if (tie === 'family') continue;
-      const step = tie === 'partner' ? 0.5 : 1.5;
+      const step = isCouple(tie) ? 0.5 : 1.5;
       const next = Math.abs(v) <= step ? 0 : v - Math.sign(v) * step;
       r.relations[id] = next;
     }
@@ -223,7 +238,7 @@ export function fadeRelations(world: World): void {
 }
 
 export function partnerOf(r: Resident): Id | null {
-  for (const [id, tie] of Object.entries(r.ties)) if (tie === 'partner') return id;
+  for (const [id, tie] of Object.entries(r.ties)) if (isCouple(tie)) return id;
   return null;
 }
 
@@ -244,5 +259,5 @@ function setMoment(world: World, r: Resident, kind: Moment['kind'], withId: Id |
 }
 
 export function clampRel(v: number): number {
-  return Math.round(Math.max(-100, Math.min(100, v)) * 10) / 10;
+  return Math.round(Math.max(-100, Math.min(100, v)) * 10) / 10 || 0; // no -0: it would not survive JSON
 }

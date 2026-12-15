@@ -18,7 +18,12 @@
         box-shadow: 0 4px 16px rgba(0,0,0,0.3);
       }
       #topbar, #clock { white-space: nowrap; }
-      #clock { font-size: 15px; font-variant-numeric: tabular-nums; min-width: 9.5em; }
+      #clock { font-size: 15px; font-variant-numeric: tabular-nums; min-width: 13.5em; }
+      #alerts { position: fixed; top: 58px; left: 50%; transform: translateX(-50%); display: flex; gap: 6px; font-size: 13px; pointer-events: auto; }
+      #alerts[hidden] { display: none; }
+      #alerts span { box-shadow: 0 2px 8px rgba(0,0,0,0.35); white-space: nowrap; padding: 3px 10px; border-radius: 999px; background: rgba(200,60,30,0.85); color: #fff; }
+      #alerts span.blackout { background: rgba(70,70,110,0.95); }
+      #alerts span.typhoon { background: rgba(50,110,160,0.95); }
       #speed { display: flex; gap: 2px; }
       #speed button { white-space: nowrap; border: 0; background: transparent; padding: 5px 10px; border-radius: 6px; min-width: 40px; }
       #speed button:hover { background: rgba(255,255,255,0.08); }
@@ -139,6 +144,40 @@
         position: fixed; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 22px;
         background: radial-gradient(ellipse at center, rgba(20,22,34,0.82), rgba(6,7,12,0.95)); z-index: 10;
       }
+      #sidepicker .resume { display: flex; gap: 10px; }
+      #sidepicker .resume[hidden] { display: none; }
+      #sidepicker .resume button { border: 1px solid var(--line); background: rgba(255,255,255,0.06); border-radius: 8px; padding: 8px 16px; }
+      #sidepicker .resume button:hover { background: rgba(255,255,255,0.14); }
+      #sidepicker .resume .continue { border-color: var(--accent); color: var(--accent); }
+
+      #savebtn { border: 1px solid var(--line); background: transparent; padding: 5px 9px; border-radius: 6px; }
+      #savebtn:hover { background: rgba(255,255,255,0.08); }
+      #savemenu {
+        position: fixed; inset: 0; z-index: 20; display: flex; align-items: center; justify-content: center;
+        background: rgba(6,7,12,0.6);
+      }
+      #savemenu[hidden] { display: none; }
+      #savemenu .box {
+        position: relative; width: min(620px, 92vw); padding: 18px 20px 14px; border-radius: 12px;
+        background: #1b1d25; border: 1px solid var(--line); box-shadow: 0 12px 40px rgba(0,0,0,0.5);
+      }
+      #savemenu h2 { margin: 0 0 12px; font-size: 18px; }
+      #savemenu .close { position: absolute; top: 10px; right: 12px; border: 0; background: transparent; font-size: 20px; color: var(--quiet); }
+      #savemenu .slot {
+        display: grid; grid-template-columns: 5.5em 1fr auto; align-items: center; gap: 10px;
+        padding: 9px 4px; border-top: 1px solid var(--line);
+      }
+      #savemenu .slot .name { font-weight: 600; }
+      #savemenu .slot .info { color: var(--ink); line-height: 1.45; }
+      #savemenu .slot .info small { display: block; color: var(--quiet); }
+      #savemenu .buttons { display: flex; gap: 6px; }
+      #savemenu button:not(.close), #savemenu .import {
+        border: 1px solid var(--line); background: rgba(255,255,255,0.06); border-radius: 6px; padding: 4px 10px; cursor: pointer;
+      }
+      #savemenu button:not(.close):hover:not(:disabled), #savemenu .import:hover { background: rgba(255,255,255,0.14); }
+      #savemenu button:disabled { opacity: 0.35; cursor: default; }
+      #savemenu .files { display: flex; gap: 8px; padding-top: 12px; border-top: 1px solid var(--line); }
+      #savemenu .note { margin: 10px 0 0; color: var(--quiet); font-size: 12px; }
       #sidepicker h1 { margin: 0; font-size: 34px; letter-spacing: 0.15em; }
       #sidepicker .lead { margin: 0; color: var(--quiet); font-size: 14px; }
       #sidepicker .choices { display: flex; gap: 22px; }
@@ -221,7 +260,10 @@
         <button data-speed="16" title="16×（3）">16×</button>
       </div>
       <button id="director" title="導演模式（V）：鏡頭自動帶你看城裡發生的事">🎬 導演</button>
+      <button id="savebtn" title="存檔與讀檔">💾</button>
     </div>
+
+    <div id="alerts" hidden></div>
 
     <div id="follow" hidden>
       <button class="close" title="取消跟隨">×</button>
@@ -267,6 +309,19 @@
     <div id="spelltip" hidden></div>
     <div id="toasts"></div>
 
+    <div id="savemenu" hidden>
+      <div class="box">
+        <button class="close" title="關閉（Esc）">×</button>
+        <h2>💾 存檔與讀檔</h2>
+        <div class="slots"></div>
+        <div class="files">
+          <button class="export">⬇ 匯出成檔案</button>
+          <label class="import">⬆ 從檔案匯入<input type="file" accept=".json,application/json" hidden></label>
+        </div>
+        <p class="note">每天午夜自動存檔。存檔放在這個瀏覽器裡；要換電腦或備份，請匯出成檔案。</p>
+      </div>
+    </div>
+
     <div id="sidepicker" hidden>
       <h1>神魔之城</h1>
       <p class="lead">城市自己運作。你只能間接影響居民——挑時機、挑對象，然後看故事怎麼長出來。</p>
@@ -289,6 +344,10 @@
             <dt>風格</dt><dd>高風險，刺激</dd>
           </dl>
         </button>
+      </div>
+      <div class="resume" hidden>
+        <button class="continue"></button>
+        <button class="opensaves">📂 讀取存檔…</button>
       </div>
       <p class="lead">操作：拖曳平移 · 滾輪縮放 · 點大樓看剖面 · 點居民跟隨 · 空白鍵暫停 · 1/2/3 速度 · 4–8 法術 · C 大事記 · V 導演模式 · 右鍵或 Esc 取消</p>
     </div>

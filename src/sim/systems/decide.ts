@@ -57,7 +57,7 @@ function scoreOf(world: World, r: Resident, type: ActionType, hour: number, dist
   for (const m of r.modifiers) {
     if (m.expiresAt > world.time) bias += m.actionBias?.[type] ?? 0;
   }
-  return def.urgency(r, hour) * def.weight(r) * distanceFactor + bias;
+  return def.urgency(r, hour, world) * def.weight(r) * distanceFactor + bias;
 }
 
 function bestOption(world: World, r: Resident, hour: number, rng: Rng): Scored | null {
@@ -66,6 +66,8 @@ function bestOption(world: World, r: Resident, hour: number, rng: Rng): Scored |
   for (const type of Object.keys(ACTIONS) as ActionType[]) {
     for (const option of ACTIONS[type].options(world, r, hour)) {
       if (option.cost > 0 && r.money < option.cost) continue;
+      // Little children stay home (unless they need a doctor).
+      if (r.age < 6 && option.buildingId !== r.homeBuildingId && type !== 'heal') continue;
       const b = world.buildings[option.buildingId];
       const dist = Math.abs(b.entrance.x - here.x) + Math.abs(b.entrance.y - here.y);
       const sameBuilding = r.location.kind === 'building' && r.location.buildingId === b.id;

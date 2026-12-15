@@ -10,6 +10,9 @@ const TYPE_LABEL: Record<string, string> = {
   hospital: '醫療',
   police: '治安',
   park: '公園',
+  school: '教育',
+  gym: '運動',
+  bar: '夜生活',
 };
 
 /** Slide-out panel showing one building's cutaway. */

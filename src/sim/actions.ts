@@ -1,12 +1,12 @@
 import buildingData from '../data/buildings.json';
 import { jobOf } from './jobs';
 import type { Rng } from './rng';
-import { hourOf, inHours } from './time';
+import { hourOf, inHours, isWeekend, seasonOf } from './time';
 import {
   type ActionType, type Building, type BuildingType, type Id, type Needs, type Resident, type StatPath, type World,
-  addStat,
+  addStat, isClosed, isCouple,
 } from './world';
-import { logEvent } from './events';
+import { logEvent, tell } from './events';
 
 /** A concrete place and terms for doing an action. */
 export interface Option {
@@ -25,7 +25,7 @@ export interface Option {
 export interface ActionDef {
   icon: string;
   /** How pressing this is right now, roughly 0–1.5, before traits and distance. */
-  urgency(r: Resident, hour: number): number;
+  urgency(r: Resident, hour: number, world: World): number;
   /** Personality multiplier, around 1. */
   weight(r: Resident): number;
   /** Need changes per minute while doing it. */
@@ -79,21 +79,73 @@ function home(r: Resident, type: ActionType, label: string, duration: number | n
 }
 
 function places(world: World, type: BuildingType, hour: number): Building[] {
-  return Object.values(world.buildings).filter((b) => b.type === type && isOpen(b, hour));
+  return Object.values(world.buildings).filter((b) => b.type === type && isOpen(b, hour) && !isClosed(world, b));
 }
 
-/** Hour this resident gets up on a normal day. */
-export function wakeHour(r: Resident): number {
+/** Whether this resident has the day off (weekends for weekday jobs; always for those without work). */
+export function dayOff(world: World, r: Resident): boolean {
   const job = jobOf(r.jobId);
-  const base = job.workplace === null ? 8 : job.shift[0] - (job.workplace === 'home' ? 1 : 1.5);
+  if (job.workplace === null || r.workplaceId === null) return true;
+  return job.days === 'weekdays' && isWeekend(world.time);
+}
+
+/** Hour this resident gets up; people sleep in on days off. */
+export function wakeHour(r: Resident, off = false): number {
+  const job = jobOf(r.jobId);
+  const base = job.workplace === null || off ? 8.5 : job.shift[0] - (job.workplace === 'home' ? 1 : 1.5);
   return Math.max(5.5, base - r.traits.diligence * 0.5);
 }
 
-export function inShift(r: Resident, hour: number): boolean {
+export function inShift(world: World, r: Resident, hour: number): boolean {
+  if (dayOff(world, r)) return false;
   const job = jobOf(r.jobId);
-  if (job.workplace === null || r.workplaceId === null) return false;
   return inHours(hour, job.shift[0] - 0.5, job.shift[1]);
 }
+
+/** Free daytime on a day off: a little more appetite for going out. */
+function leisure(world: World, r: Resident, h: number): number {
+  return dayOff(world, r) && r.age >= 6 && inHours(h, 9, 21) ? 0.12 : 0;
+}
+
+/** How much the weather invites people outdoors. */
+function outdoorMood(world: World): number {
+  return { spring: 0.05, summer: 0.08, autumn: 0, winter: -0.18 }[seasonOf(world.time)];
+}
+
+/** Gym: good for body and stress; the diligent go more. */
+const exercise: ActionDef = {
+  icon: '🏋️',
+  urgency: (r, h, w) =>
+    r.age < 16 || r.age >= 75 || r.health < 50 ? 0 : lack(r.needs.fun) * 0.45 + (r.needs.energy > 55 ? 0.15 : 0) + leisure(w, r, h),
+  weight: (r) => 1 + r.traits.diligence * 0.3 + r.traits.courage * 0.1,
+  perMinute: { fun: 0.7, energy: -0.08 },
+  options: (w, _r, h) =>
+    places(w, 'gym', h).map((b) => ({
+      type: 'exercise' as const, label: '去健身房運動', buildingId: b.id, purposes: ['gymfloor'], cost: 15, duration: 50,
+    })),
+  finish: (_w, r) => {
+    r.health = Math.min(100, r.health + 2);
+  },
+};
+
+/** Recover from illness or injury: the hospital is quicker, home is free. */
+const heal: ActionDef = {
+  icon: '🩺',
+  urgency: (r) => (r.health >= 75 ? 0 : Math.pow((75 - r.health) / 75, 0.8) * 1.7),
+  weight: () => 1,
+  perMinute: {},
+  options: (w, r, h) => [
+    home(r, 'heal', '在家養病', null),
+    ...places(w, 'hospital', h).map((b) => ({
+      type: 'heal' as const, label: '到醫院看病', buildingId: b.id, purposes: ['ward', 'emergency'], cost: 60, duration: null,
+      bonus: r.health < 40 ? 0.4 : 0.1,
+    })),
+  ],
+  done: (_w, r) => r.health >= 90,
+  finish: (w, r, rng) => {
+    if (r.health >= 90) tell(w, rng, 'recovered', [r.id], r.location);
+  },
+};
 
 export const ACTIONS: Record<ActionType, ActionDef> = {
   sleep: {
@@ -106,9 +158,10 @@ export const ACTIONS: Record<ActionType, ActionDef> = {
     weight: () => 1,
     perMinute: { energy: 0.17 },
     options: (_w, r) => [home(r, 'sleep', '睡覺', null)],
-    done: (_w, r, h) =>
-      (inHours(h, wakeHour(r), 21) && r.needs.energy >= 70) ||
-      (!inHours(h, 21, wakeHour(r)) && r.needs.energy >= 100),
+    done: (w, r, h) => {
+      const wake = wakeHour(r, dayOff(w, r));
+      return (inHours(h, wake, 21) && r.needs.energy >= 70) || (!inHours(h, 21, wake) && r.needs.energy >= 100);
+    },
     finish: (_w, r) => {
       consume(r, 'onWake');
     },
@@ -130,16 +183,18 @@ export const ACTIONS: Record<ActionType, ActionDef> = {
   work: {
     icon: '💼',
     // Work matters less over lunch, so people step out to eat.
-    urgency: (r, h) => (!inShift(r, h) ? 0 : inHours(h, 12, 13.5) ? 0.3 : 0.85),
+    // Sick people drag themselves in less.
+    urgency: (r, h, w) => (!inShift(w, r, h) ? 0 : (inHours(h, 12, 13.5) ? 0.3 : 0.85) * (r.health < 50 ? 0.4 : 1)),
     weight: (r) => 1 + r.traits.diligence * 0.35,
     perMinute: { energy: -0.01, fun: -0.02 },
-    options: (_w, r, h) => {
-      if (!inShift(r, h)) return [];
+    options: (w, r, h) => {
+      if (!inShift(w, r, h)) return [];
       const job = jobOf(r.jobId);
       if (job.workplace === 'home') return [home(r, 'work', job.workLabel, null)];
+      if (isClosed(w, w.buildings[r.workplaceId!])) return [];
       return [{ type: 'work', label: job.workLabel, buildingId: r.workplaceId!, purposes: job.rooms, cost: 0, duration: null }];
     },
-    done: (_w, r, h) => !inShift(r, h),
+    done: (w, r, h) => !inShift(w, r, h) || isClosed(w, w.buildings[r.action!.buildingId]),
     finish: (world, r, rng) => {
       const { boosted, promotion } = consume(r, 'workBoost');
       if (!boosted) return;
@@ -156,7 +211,7 @@ export const ACTIONS: Record<ActionType, ActionDef> = {
 
   socialize: {
     icon: '💬',
-    urgency: (r, h) => lack(r.needs.social) + (inHours(h, 18, 22) ? 0.25 : 0),
+    urgency: (r, h, w) => lack(r.needs.social) + (inHours(h, 18, 22) ? 0.25 : 0) + leisure(w, r, h),
     weight: (r) => 1 + r.traits.kindness * 0.25,
     perMinute: { social: 1.3, fun: 0.3 },
     options: (w, r, h) => [
@@ -166,13 +221,20 @@ export const ACTIONS: Record<ActionType, ActionDef> = {
       ...places(w, 'restaurant', h).map((b) => ({
         type: 'socialize' as const, label: '和朋友聚餐', buildingId: b.id, purposes: ['dining'], cost: 20, duration: 75,
       })),
+      // Adults only; a drink is the evening's way to meet people (and loosens wallets and tongues).
+      ...(r.age >= 18
+        ? places(w, 'bar', h).map((b) => ({
+            type: 'socialize' as const, label: '去酒吧小酌', buildingId: b.id, purposes: ['barroom'], cost: 35, duration: 90,
+            bonus: inHours(h, 20, 1) ? 0.12 : 0,
+          }))
+        : []),
       ...joinFriends(w, r, h),
     ],
   },
 
   shop: {
     icon: '🛍',
-    urgency: (r) => lack(r.needs.fun) * 0.8,
+    urgency: (r, h, w) => lack(r.needs.fun) * 0.8 + leisure(w, r, h),
     weight: (r) => 1 + r.traits.desire * 0.4,
     perMinute: { fun: 1.1 },
     options: (w, _r, h) =>
@@ -194,8 +256,8 @@ export const ACTIONS: Record<ActionType, ActionDef> = {
     // Rare on its own; desire, debt and a cold heart make it likelier. Demons push it with whispers.
     urgency: (r) => {
       const want = Math.pow(r.mood.desire / 100, 2) * 0.55;
-      const broke = r.money < 300 ? 0.25 : 0;
-      return Math.max(0, want + broke - 0.12);
+      const broke = r.money < 150 ? 0.25 : 0;
+      return Math.max(0, want + broke - 0.2);
     },
     weight: (r) => Math.max(0.1, 1 - r.traits.kindness * 0.6),
     perMinute: {},
@@ -226,7 +288,7 @@ export const ACTIONS: Record<ActionType, ActionDef> = {
 
   stroll: {
     icon: '🌳',
-    urgency: (r) => lack(r.needs.fun) * 0.7,
+    urgency: (r, h, w) => Math.max(0, lack(r.needs.fun) * 0.7 + leisure(w, r, h) + outdoorMood(w)),
     weight: (r) => 1 + r.traits.courage * 0.2,
     perMinute: { fun: 0.9, social: 0.3 },
     options: (w, _r, h) =>
@@ -234,19 +296,22 @@ export const ACTIONS: Record<ActionType, ActionDef> = {
         type: 'stroll' as const, label: '在公園散步', buildingId: b.id, purposes: ['outdoor'], cost: 0, duration: 45,
       })),
   },
+
+  exercise,
+  heal,
 };
 
 /** Go where a partner or friend is already hanging out (dates happen this way). */
 function joinFriends(world: World, r: Resident, hour: number): Option[] {
   const out: Option[] = [];
   for (const [id, tie] of Object.entries(r.ties)) {
-    if (tie !== 'partner' && tie !== 'friend') continue;
+    if (!isCouple(tie) && tie !== 'friend') continue;
     const other = world.residents[id];
     const a = other?.action;
     if (!a || a.startedAt < 0 || (a.type !== 'socialize' && a.type !== 'stroll')) continue;
     const b = world.buildings[a.buildingId];
-    if (b.type === 'apartment' || !isOpen(b, hour)) continue;
-    const date = tie === 'partner';
+    if (b.type === 'apartment' || !isOpen(b, hour) || isClosed(world, b)) continue;
+    const date = isCouple(tie);
     out.push({
       type: 'socialize',
       label: date ? `和${other.name}約會` : `去找${other.name}`,

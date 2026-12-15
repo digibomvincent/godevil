@@ -157,5 +157,73 @@
       6,
       21
     ]
+  },
+  "school": {
+    "name": "學校",
+    "floors": [
+      2,
+      4
+    ],
+    "size": [
+      6,
+      8
+    ],
+    "ground": [
+      "lobby",
+      "classroom",
+      "stairwell"
+    ],
+    "upper": [
+      "classroom",
+      "classroom",
+      "staffroom",
+      "stairwell"
+    ],
+    "top": []
+  },
+  "gym": {
+    "name": "健身房",
+    "floors": [
+      1,
+      2
+    ],
+    "size": [
+      4,
+      6
+    ],
+    "ground": [
+      "gymfloor",
+      "lockers"
+    ],
+    "upper": [
+      "gymfloor"
+    ],
+    "top": [],
+    "open": [
+      6,
+      23
+    ]
+  },
+  "bar": {
+    "name": "酒吧",
+    "floors": [
+      1,
+      2
+    ],
+    "size": [
+      3,
+      5
+    ],
+    "ground": [
+      "barroom"
+    ],
+    "upper": [
+      "barroom"
+    ],
+    "top": [],
+    "open": [
+      17,
+      2
+    ]
   }
 }

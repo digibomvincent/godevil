@@ -33,17 +33,43 @@ export function updateNeeds(world: World, r: Resident): void {
     }
   }
 
+  updateHealth(world, r, doing);
   for (const k of Object.keys(n) as (keyof Needs)[]) n[k] = clamp(n[k]);
 
   updateMood(r, doing);
   r.modifiers = r.modifiers.filter((m) => m.expiresAt > world.time);
 }
 
+/** Illness wears people down; rest heals slowly, a hospital with a doctor on duty much faster. */
+function updateHealth(world: World, r: Resident, doing: ActionType | null): void {
+  let gain = 0.003;
+  if (doing === 'heal') {
+    const loc = r.location;
+    const b = loc.kind === 'building' ? world.buildings[loc.buildingId] : null;
+    if (b?.type === 'hospital') gain = doctorOnDuty(world, b.id) ? 0.2 : 0.1;
+    else gain = 0.045;
+  } else if (doing === 'sleep') gain = 0.012;
+  r.health = clamp(r.health + gain);
+  if (r.health < 50) {
+    r.needs.energy -= 0.03;
+    r.mood.anxiety = clamp(r.mood.anxiety + 0.01);
+  }
+}
+
+function doctorOnDuty(world: World, buildingId: string): boolean {
+  for (const d of Object.values(world.residents)) {
+    if (d.jobId !== 'doctor' || d.action?.type !== 'work' || d.action.startedAt < 0) continue;
+    if (d.location.kind === 'building' && d.location.buildingId === buildingId) return true;
+  }
+  return false;
+}
+
 /** Midnight: rent out, allowances in. */
 export function dailyEconomy(world: World): void {
   for (const r of Object.values(world.residents)) {
     r.money += jobOf(r.jobId).daily;
-    r.money -= 40;
+    // Children and students live on their family's rent.
+    if (r.jobId !== 'child' && r.jobId !== 'student') r.money -= 40;
   }
 }
 
@@ -62,6 +88,7 @@ function updateMood(r: Resident, doing: ActionType | null): void {
   if (doing === 'work') m.stress += 0.04;
   if (lowest < 20) m.stress += 0.08;
   if (doing === 'sleep' || doing === 'relax' || doing === 'stroll' || doing === 'socialize') m.stress -= 0.06;
+  if (doing === 'exercise') m.stress -= 0.12;
 
   const before = m.happiness;
   m.happiness += (avg - m.stress * 0.3 - m.happiness) * 0.01;
@@ -69,7 +96,7 @@ function updateMood(r: Resident, doing: ActionType | null): void {
   const struggling = m.stress > 35 || before < 55;
   if (lift > 0 && struggling) m.hope += lift * 2.5;
   const ties = Object.values(r.ties);
-  const loved = ties.includes('partner') ? 6 : 0;
+  const loved = ties.includes('partner') || ties.includes('spouse') ? 6 : 0;
   m.hope += (36 + r.traits.faith * 22 + loved - m.hope) * 0.0015;
 
   const unemployed = r.jobId === 'unemployed' && r.age < 65;

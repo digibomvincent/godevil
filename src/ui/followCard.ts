@@ -22,11 +22,12 @@ const MOOD_LABELS: [keyof Mood, string][] = [
 ];
 
 const TIE_LABEL: Record<Tie, { icon: string; name: string; order: number }> = {
-  partner: { icon: '❤️', name: '戀人', order: 0 },
-  family: { icon: '🏠', name: '家人', order: 1 },
-  friend: { icon: '😊', name: '朋友', order: 2 },
-  enemy: { icon: '😠', name: '仇人', order: 3 },
-  ex: { icon: '💔', name: '前任', order: 4 },
+  spouse: { icon: '💍', name: '配偶', order: 0 },
+  partner: { icon: '❤️', name: '戀人', order: 1 },
+  family: { icon: '🏠', name: '家人', order: 2 },
+  friend: { icon: '😊', name: '朋友', order: 3 },
+  enemy: { icon: '😠', name: '仇人', order: 4 },
+  ex: { icon: '💔', name: '前任', order: 5 },
 };
 /** People listed on the card; the rest are summed up. */
 const MAX_PEOPLE = 6;

@@ -16,6 +16,8 @@ export interface Job {
   /** Relative share among working-age adults. */
   weight: number;
   workLabel: string;
+  /** 'weekdays' jobs have Saturdays and Sundays off. */
+  days?: 'weekdays' | 'all';
 }
 
 export const JOBS: Record<string, Job> = Object.fromEntries(

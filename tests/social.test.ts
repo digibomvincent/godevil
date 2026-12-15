@@ -27,13 +27,14 @@ function strangers(world: World): [Resident, Resident] {
 describe('relationships', () => {
   it('starts households as family or couples, symmetrically', () => {
     const w = generateWorld(42);
-    expect(pairCount(w, 'family') + pairCount(w, 'partner')).toBeGreaterThan(10);
+    expect(pairCount(w, 'family') + pairCount(w, 'spouse')).toBeGreaterThan(10);
+    expect(pairCount(w, 'spouse')).toBeGreaterThan(0);
     for (const r of Object.values(w.residents)) {
       for (const [id, tie] of Object.entries(r.ties)) {
         expect(w.residents[id].ties[r.id]).toBe(tie);
         expect(w.residents[id].homeRoomId).toBe(r.homeRoomId);
       }
-      expect(Object.values(r.ties).filter((t) => t === 'partner').length).toBeLessThanOrEqual(1);
+      expect(Object.values(r.ties).filter((t) => t === 'partner' || t === 'spouse').length).toBeLessThanOrEqual(1);
     }
   });
 
@@ -42,12 +43,11 @@ describe('relationships', () => {
     let friends = 0;
     for (const seed of [1, 7, 42]) {
       const w = generateWorld(seed);
-      const startCouples = pairCount(w, 'partner');
       run(w, 5 * 1440);
-      couples += pairCount(w, 'partner') - startCouples + w.events.filter((e) => e.type === 'breakup').length;
+      couples += w.events.filter((e) => e.type === 'couple').length;
       friends += pairCount(w, 'friend');
       for (const r of Object.values(w.residents)) {
-        expect(Object.values(r.ties).filter((t) => t === 'partner').length).toBeLessThanOrEqual(1);
+        expect(Object.values(r.ties).filter((t) => t === 'partner' || t === 'spouse').length).toBeLessThanOrEqual(1);
         for (const [id, tie] of Object.entries(r.ties)) expect(w.residents[id].ties[r.id]).toBe(tie);
         for (const v of Object.values(r.relations)) expect(Math.abs(v)).toBeLessThanOrEqual(100);
       }
@@ -55,7 +55,7 @@ describe('relationships', () => {
       const met = Object.values(w.residents).reduce((s, r) => s + Object.keys(r.relations).length, 0) / 50;
       expect(met).toBeGreaterThan(10);
     }
-    expect(friends).toBeGreaterThan(20);
+    expect(friends).toBeGreaterThan(10);
     expect(couples).toBeGreaterThanOrEqual(1);
   });
 

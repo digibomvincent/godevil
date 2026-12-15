@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { generateWorld } from '../src/sim/cityGen';
-import { castBlocker, castSpell, chooseSide } from '../src/sim/commands';
+import { castBlocker, castSpell, chooseSide, witnessesOf } from '../src/sim/commands';
 import { SPELLS, spellsFor } from '../src/sim/spells';
 import { powerRate } from '../src/sim/systems/power';
 import { run, step } from '../src/sim/tick';
@@ -15,10 +15,13 @@ function world(side: 'god' | 'demon', seed = 42): World {
 const ids = (w: World) => Object.keys(w.residents);
 
 describe('spell data', () => {
-  it('has the ten first-version spells, five per side', () => {
-    expect(SPELLS).toHaveLength(10);
-    expect(spellsFor('god')).toHaveLength(5);
-    expect(spellsFor('demon')).toHaveLength(5);
+  it('has eight spells per side, the last three gated by rank', () => {
+    expect(SPELLS).toHaveLength(16);
+    for (const side of ['god', 'demon'] as const) {
+      const list = spellsFor(side);
+      expect(list).toHaveLength(8);
+      expect(list.slice(5).map((s) => s.rank)).toEqual([2, 3, 4]);
+    }
     for (const s of SPELLS) {
       expect(s.cost).toBeGreaterThan(0);
       expect(s.cooldown).toBeGreaterThan(0);
@@ -107,10 +110,12 @@ describe('casting', () => {
       const w = world(side);
       run(w, 60 * 6);
       const [a, b] = ids(w);
+      w.player.rank = 4;
       for (const s of spellsFor(side)) {
         w.player.power = 100;
         w.player.cooldowns = {};
-        const targets = s.target === 'one' ? [a] : s.target === 'two' ? [a, b] : [];
+        const busy = Object.values(w.buildings).find((x) => x.type !== 'park' && Object.values(w.residents).some((r) => r.location.kind === 'building' && r.location.buildingId === x.id))!;
+        const targets = s.target === 'one' ? [a] : s.target === 'two' ? [a, b] : s.target === 'building' ? [busy.id] : [];
         expect(castSpell(w, s.id, targets).ok, s.id).toBe(true);
         run(w, 5);
       }
@@ -156,5 +161,65 @@ describe('power', () => {
       castSpell(w, spell, []);
       expect(powerRate(w)).toBeGreaterThan(before * 2);
     }
+  });
+
+  it('locks the higher spells until the player has the rank', () => {
+    const w = world('god');
+    w.player.power = 100;
+    expect(castBlocker(w, 'manifest_god')).toMatch(/等級 2/);
+    w.player.rank = 2;
+    expect(castBlocker(w, 'manifest_god')).toBeNull();
+    expect(castBlocker(w, 'windfall')).toMatch(/等級 3/);
+  });
+
+  it('manifests before everyone in the room, who are moved by it', () => {
+    const w = world('god');
+    run(w, 60 * 11);
+    w.player.rank = 2;
+    w.player.power = 100;
+    const r = Object.values(w.residents).find((x) => x.location.kind === 'building' && witnessesOf(w, x).length >= 2)!;
+    const seen = witnessesOf(w, r);
+    const hope = seen.map((x) => x.mood.hope);
+    expect(castSpell(w, 'manifest_god', [r.id]).ok).toBe(true);
+    seen.forEach((x, i) => expect(x.mood.hope).toBeGreaterThan(hope[i]));
+    expect(w.apparitions).toHaveLength(1);
+    expect(w.apparitions[0]).toMatchObject({ side: 'god', rank: 2, residentId: r.id });
+    const ev = w.events.at(-1)!;
+    expect(ev.type).toBe('spell:manifest_god');
+    expect(ev.actors.length).toBe(seen.length + 1);
+    expect(ev.text).toContain(String(seen.length + 1));
+    run(w, 31);
+    expect(w.apparitions).toHaveLength(0);
+  });
+
+  it('brings down fire and fortune on a chosen building', () => {
+    const w = world('demon');
+    run(w, 60 * 11);
+    w.player.rank = 4;
+    w.player.power = 100;
+    const office = Object.values(w.buildings).find((b) => b.type === 'office')!;
+    const park = Object.values(w.buildings).find((b) => b.type === 'park')!;
+    expect(castBlocker(w, 'hellfire', [park.id])).toMatch(/公園/);
+    expect(castSpell(w, 'hellfire', [office.id]).ok).toBe(true);
+    expect(w.incidents.some((i) => i.type === 'fire' && i.buildingIds[0] === office.id)).toBe(true);
+    w.player.power = 100;
+    expect(castSpell(w, 'calamity', []).ok).toBe(true);
+    expect(w.incidents.some((i) => i.type === 'typhoon')).toBe(true);
+    w.player.power = 100;
+    w.player.cooldowns = {};
+    expect(castBlocker(w, 'calamity', [])).toMatch(/颱風/);
+
+    const g = world('god');
+    run(g, 60 * 11);
+    g.player.rank = 3;
+    g.player.power = 100;
+    const shop = Object.values(g.buildings).find((b) => b.type !== 'park' && Object.values(g.residents).some((r) => r.location.kind === 'building' && r.location.buildingId === b.id))!;
+    const inside = Object.values(g.residents).filter((r) => r.location.kind === 'building' && r.location.buildingId === shop.id);
+    const money = inside.map((r) => r.money);
+    expect(castSpell(g, 'windfall', [shop.id]).ok).toBe(true);
+    inside.forEach((r, i) => {
+      expect(r.money).toBe(money[i] + 300);
+      expect(g.player.touched[r.id]).toBe(g.time);
+    });
   });
 });

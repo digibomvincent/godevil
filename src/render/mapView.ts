@@ -4,7 +4,7 @@ import { seasonOf, solarHour } from '../sim/time';
 import type { Tile, World } from '../sim/world';
 import type { Camera } from './camera';
 import { Effects, SIDE_COLOR, TextStack, drawAura, drawBurst, drawFloatText, drawWave } from './fx';
-import { drawFlames, drawRain, drawSmoke, hazardTag } from './hazards';
+import { apparitionAlpha, drawApparition, drawFlames, drawRain, drawSmoke, hazardTag } from './hazards';
 import { mapPosition } from './positions';
 import { BUILDING_COLOR, JOB_COLOR, MOMENT_ICON, SEASON_GROUND, darkness, hash } from './style';
 
@@ -157,6 +157,14 @@ export function drawMap(
 
   drawHazards(ctx, world, cam, opts.now, burning, unpowered);
   const marks = drawResidents(ctx, world, cam, opts);
+  for (const a of world.apparitions) {
+    const at = a.where.kind === 'building' ? world.buildings[a.where.buildingId].footprint : null;
+    const p = at
+      ? cam.worldToScreen(at.x + at.w / 2, at.y + at.h / 2)
+      : cam.worldToScreen((a.where as { x: number }).x + 0.5, (a.where as { y: number }).y + 0.5);
+    const size = Math.max(36, s * 3.2);
+    drawApparition(ctx, a.side, a.rank, p.x, p.y + size * 0.2, size, opts.now, apparitionAlpha(a, world.time, opts.alpha));
+  }
   if (incidents.some((i) => i.type === 'typhoon')) drawRain(ctx, 0, 0, full.w, full.h, opts.now);
   drawEffects(ctx, world, cam, opts);
   return marks;

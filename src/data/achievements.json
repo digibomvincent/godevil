@@ -1,0 +1,51 @@
+{
+  "god": [
+    {"id": "first_light", "name": "第一道神諭", "tier": "bronze", "desc": "第一次施法", "goal": {"type": "cast", "count": 1}},
+    {"id": "sweet_dreams", "name": "好夢連連", "tier": "bronze", "desc": "施展「好夢」5 次", "goal": {"type": "cast", "spells": ["good_dream"], "count": 5}},
+    {"id": "good_company", "name": "廣結善緣", "tier": "bronze", "desc": "被你眷顧的人交到 3 個朋友", "goal": {"type": "events", "events": ["friends"], "touched": true, "count": 3}},
+    {"id": "healer", "name": "妙手回春", "tier": "bronze", "desc": "被你眷顧的人 3 次病癒", "goal": {"type": "events", "events": ["recovered"], "touched": true, "count": 3}},
+    {"id": "dawn", "name": "晨光", "tier": "bronze", "desc": "全城平均希望 50 以上，撐過 3 小時", "goal": {"type": "hold", "metric": "hope", "atLeast": 50, "hours": 3}},
+    {"id": "matchmaker", "name": "牽紅線", "tier": "silver", "desc": "被你眷顧的人有 2 對開始交往", "goal": {"type": "events", "events": ["couple"], "touched": true, "count": 2}},
+    {"id": "fortune", "name": "時來運轉", "tier": "silver", "desc": "被你眷顧的人 3 次找到工作或升職", "goal": {"type": "events", "events": ["hired", "promotion"], "touched": true, "count": 3}},
+    {"id": "miracle_worker", "name": "神蹟", "tier": "silver", "desc": "施展「城市奇蹟」", "goal": {"type": "cast", "spells": ["miracle"], "count": 1}},
+    {"id": "seen_by_many", "name": "萬眾矚目", "tier": "silver", "desc": "一次顯靈被 5 人以上看見", "goal": {"type": "events", "events": ["spell:manifest_god"], "minActors": 5, "count": 1}},
+    {"id": "wedding_bells", "name": "月老", "tier": "gold", "desc": "被你眷顧的人結了 3 次婚", "goal": {"type": "events", "events": ["wedding"], "touched": true, "count": 3}},
+    {"id": "new_life", "name": "新生命", "tier": "gold", "desc": "被你眷顧的夫妻生下 2 個孩子", "goal": {"type": "events", "events": ["birth"], "touched": true, "count": 2}},
+    {"id": "city_of_hope", "name": "希望之城", "tier": "gold", "desc": "全城平均希望 60 以上，撐過 12 小時", "goal": {"type": "hold", "metric": "hope", "atLeast": 60, "hours": 12}}
+  ],
+  "demon": [
+    {"id": "first_whisper", "name": "第一聲低語", "tier": "bronze", "desc": "第一次施法", "goal": {"type": "cast", "count": 1}},
+    {"id": "jinx", "name": "掃把星", "tier": "bronze", "desc": "施展「小倒楣」5 次", "goal": {"type": "cast", "spells": ["bad_luck"], "count": 5}},
+    {"id": "petty", "name": "順手牽羊", "tier": "bronze", "desc": "被你蠱惑的人偷了 3 次東西", "goal": {"type": "events", "events": ["theft", "caught"], "touched": true, "count": 3}},
+    {"id": "bad_blood", "name": "結怨", "tier": "bronze", "desc": "被你蠱惑的人結下 2 段仇", "goal": {"type": "events", "events": ["enemies"], "touched": true, "count": 2}},
+    {"id": "unease", "name": "不安", "tier": "bronze", "desc": "全城平均焦慮 35 以上，撐過 3 小時", "goal": {"type": "hold", "metric": "anxiety", "atLeast": 35, "hours": 3}},
+    {"id": "brawl", "name": "拳腳相向", "tier": "silver", "desc": "被你蠱惑的人打了 2 場架", "goal": {"type": "events", "events": ["fight"], "touched": true, "count": 2}},
+    {"id": "heartbreak", "name": "心碎", "tier": "silver", "desc": "被你蠱惑的人 2 次分手或離婚", "goal": {"type": "events", "events": ["breakup", "divorce"], "touched": true, "count": 2}},
+    {"id": "crash", "name": "崩盤", "tier": "silver", "desc": "施展「黑色星期一」", "goal": {"type": "cast", "spells": ["black_monday"], "count": 1}},
+    {"id": "terror", "name": "百鬼夜行", "tier": "silver", "desc": "一次現形被 5 人以上看見", "goal": {"type": "events", "events": ["spell:manifest_demon"], "minActors": 5, "count": 1}},
+    {"id": "crime_wave", "name": "犯罪之城", "tier": "gold", "desc": "讓 10 個不同的人犯罪（須被你蠱惑過）", "goal": {"type": "events", "events": ["theft", "caught"], "touched": true, "distinct": true, "count": 10}},
+    {"id": "exodus", "name": "人去樓空", "tier": "gold", "desc": "被你蠱惑的人有 3 個搬離城市", "goal": {"type": "events", "events": ["moveout"], "touched": true, "count": 3}},
+    {"id": "panic", "name": "人心惶惶", "tier": "gold", "desc": "全城平均焦慮 50 以上，撐過 12 小時", "goal": {"type": "hold", "metric": "anxiety", "atLeast": 50, "hours": 12}}
+  ],
+  "tiers": {
+    "bronze": {"name": "銅", "reward": 10, "points": 1},
+    "silver": {"name": "銀", "reward": 25, "points": 2},
+    "gold": {"name": "金", "reward": 60, "points": 4}
+  },
+  "ranks": {
+    "god": [
+      {"name": "小天使", "points": 0},
+      {"name": "守護神", "points": 3},
+      {"name": "大天使", "points": 9},
+      {"name": "主神", "points": 16}
+    ],
+    "demon": [
+      {"name": "小惡魔", "points": 0},
+      {"name": "惡魔", "points": 3},
+      {"name": "大惡魔", "points": 9},
+      {"name": "魔王", "points": 16}
+    ]
+  },
+  "currency": {"god": "信仰", "demon": "魂"},
+  "exchange": {"cost": 10, "power": 20}
+}

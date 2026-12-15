@@ -80,8 +80,9 @@ export function generateWorld(seed: number, side: Side = 'god'): World {
     time, seed, rngState: rng.getState(), map, buildings, residents,
     events: [],
     incidents: [],
+    apparitions: [],
     nextId: Object.keys(residents).length,
-    player: { side, power: START_POWER, cooldowns: {} },
+    player: { side, power: START_POWER, cooldowns: {}, rank: 1, touched: {} },
   };
 }
 

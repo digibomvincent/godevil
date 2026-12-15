@@ -206,6 +206,22 @@ export interface Player {
   power: number;
   /** Key (spell id, or `target:<residentId>`) → time the cooldown ends. */
   cooldowns: Record<string, number>;
+  /** 1–4, from the player's achievements; gates the higher spells and sets how they look. */
+  rank: number;
+  /** Resident → last time one of the player's spells touched them (for "your influence" achievements). */
+  touched: Record<Id, number>;
+}
+
+/** The player showing themselves in the city for a little while (the 顯靈 spells). */
+export interface Apparition {
+  id: Id;
+  side: Side;
+  rank: number;
+  /** Who they appeared to. */
+  residentId: Id;
+  where: Location;
+  start: number;
+  until: number;
 }
 
 /** Something happening to the city or a building for a while (fire, blackout, typhoon). */
@@ -231,6 +247,8 @@ export interface World {
   incidents: Incident[];
   /** Counter for new resident ids (newborns, newcomers). */
   nextId: number;
+  /** The player showing themselves right now. */
+  apparitions: Apparition[];
   player: Player;
 }
 

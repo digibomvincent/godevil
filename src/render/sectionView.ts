@@ -1,6 +1,6 @@
 import roomData from '../data/rooms.json';
 import { incidentAt, typhoonNow } from '../sim/systems/incidents';
-import { drawFlames, drawRain, drawSmoke, hazardTag } from './hazards';
+import { apparitionAlpha, drawApparition, drawFlames, drawRain, drawSmoke, hazardTag } from './hazards';
 import { contribution } from '../sim/systems/power';
 import { solarHour } from '../sim/time';
 import type { ActionType, Building, Resident, World } from '../sim/world';
@@ -161,6 +161,17 @@ export function drawSection(
 
   drawStreet(ctx, width, groundY, STREET, dark, t);
   if (typhoonNow(world)) drawRain(ctx, 0, -pad, width, height + pad, t);
+
+  // The player appearing beside the person they came to.
+  for (const a of world.apparitions) {
+    if (a.where.kind !== 'building' || a.where.buildingId !== b.id) continue;
+    const m = marks.find((x) => x.id === a.residentId);
+    const r = world.residents[a.residentId];
+    if (!m || !r || r.location.kind !== 'building' || r.location.roomId !== (a.where as { roomId: string }).roomId) continue;
+    const size = FLOOR_H * 0.85;
+    const side = m.x > (x0 + x1) / 2 ? -1 : 1;
+    drawApparition(ctx, a.side, a.rank, m.x + side * size * 0.5, m.y + 36, size, t, apparitionAlpha(a, world.time));
+  }
 
   // Speech/thought bubbles and the selection marker go on top of everything.
   for (const { r, x, y } of bubbles) bubble(ctx, r, x, y, r.id === selectedId, t, world.time);

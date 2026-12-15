@@ -20,7 +20,9 @@
 - `sim/systems/life.ts`：每天午夜的人生大事——新年長一歲（6 歲上學、22 歲畢業、65 歲退休）、生病與死亡、戀人結婚、夫妻生子、失業者找工作、悲慘的人搬走、城市吸引新居民（上限 `MAX_POPULATION`）；`sim/homes.ts` 處理住處（空屋、搬家、`removeResident` 清掉一個人的所有關聯）
 - `sim/systems/incidents.ts` + `data/incidents.json`：每遊戲小時擲骰的隨機事件（火災、停電、颱風、股市）；進行中的事件存在 `World.incidents`，`isClosed` 決定哪些建築暫停開放；畫面效果在 `render/hazards.ts`
 - `sim/save.ts`：存檔格式（`SAVE_VERSION`）與 `migrate` 補齊舊存檔缺的欄位，World 欄位有增減時要一起改；`ui/saveMenu.ts` 是 💾 選單（localStorage 三格 + 自動存檔 + 匯出匯入）
+- `meta/achievements.ts` + `data/achievements.json`：玩家自己的進度（不在 World 裡）——成就判定（`AchievementTracker`：施法、事件、全城情緒維持）、信仰／魂、等級；`ui/profileStore.ts` 存 localStorage，`ui/achievementsPanel.ts` 是成就面板（H）。等級同步到 `world.player.rank` 給 `castBlocker` 擋高級法術；`world.player.touched` 記錄誰被施過法（「你的影響」）
+- `render/avatar.ts`：神魔造型（依等級變化），用在頂欄、成就面板與顯靈（`World.apparitions`，畫在 `render/hazards.ts` 的 `drawApparition`）
 - `ui/director.ts`：導演模式的選鏡邏輯（不碰 DOM，有測試）；`ui/chronicle.ts`：大事記面板
 - `render/fx.ts`：施法的視覺回饋（爆光、飄字、全城波紋、光環），不進 World
 - `render/`：只讀 World 畫圖；`ui/`：DOM 面板；`main.ts`：遊戲迴圈與輸入
-- 開發模式下瀏覽器 console 有 `city`（`city.world`、`city.skip(分鐘)`、`city.follow(id)`、`city.cast(法術id, [居民id])`、`city.startSpell(id)` + `city.addTarget(id)` 模擬點選、`city.director`、`city.goToEvent(e)`、`city.incident('fire'|'blackout'|'typhoon'|'market', [建築id])`、`city.load(world)`），方便快轉測試
+- 開發模式下瀏覽器 console 有 `city`（`city.world`、`city.skip(分鐘)`、`city.follow(id)`、`city.cast(法術id, [居民id])`、`city.startSpell(id)` + `city.addTarget(id)` 模擬點選、`city.director`、`city.goToEvent(e)`、`city.incident('fire'|'blackout'|'typhoon'|'market', [建築id])`、`city.load(world)`）；成就進度在 localStorage 的 `godevil.profile`，改它再重新整理可以快速測高等級，方便快轉測試

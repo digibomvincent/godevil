@@ -68,6 +68,9 @@ export function migrate(world: World): World {
   world.incidents ??= [];
   world.rngState ??= world.seed ?? 1;
   world.player.cooldowns ??= {};
+  world.player.rank ??= 1;
+  world.player.touched ??= {};
+  world.apparitions ??= [];
   for (const r of Object.values(world.residents)) migrateResident(r);
   if (typeof world.nextId !== 'number') {
     // Past every numeric resident id, so new people never reuse one.

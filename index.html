@@ -79,6 +79,11 @@
 
       #power { display: flex; align-items: center; gap: 8px; padding: 0 6px; border-left: 1px solid var(--line); border-right: 1px solid var(--line); }
       #power .side { font-weight: 600; }
+      #power .me { display: flex; align-items: center; gap: 4px; border: 0; background: transparent; padding: 0 6px 0 0; border-radius: 6px; }
+      #power .me:hover { background: rgba(255,255,255,0.08); }
+      #power .avatar { width: 32px; height: 32px; margin: -4px 0; }
+      .spell.locked .cost::before { content: '🔒 ' !important; }
+      .spell.locked { opacity: 0.4; }
       #power .meter { width: 90px; height: 10px; background: rgba(255,255,255,0.1); border-radius: 5px; overflow: hidden; }
       #power .fill { height: 100%; border-radius: 5px; transition: width 0.4s; }
       #power[data-side="god"] .fill { background: linear-gradient(90deg, #f6c445, #fff0a8); box-shadow: 0 0 8px #f6c445; }
@@ -91,8 +96,9 @@
         display: flex; gap: 8px; padding: 8px; border-radius: 14px;
         background: var(--panel); border: 1px solid var(--line); box-shadow: 0 6px 24px rgba(0,0,0,0.4);
       }
+      #spellbar.wrap { flex-wrap: wrap; width: 360px; justify-content: center; }
       .spell {
-        position: relative; width: 92px; height: 66px; padding: 6px 6px 4px; border-radius: 10px;
+        position: relative; width: 80px; height: 66px; padding: 6px 6px 4px; border-radius: 10px;
         display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px;
         border: 1px solid var(--line); background: rgba(255,255,255,0.04); overflow: hidden;
         transition: transform 0.1s, background 0.15s;
@@ -152,6 +158,52 @@
 
       #savebtn { border: 1px solid var(--line); background: transparent; padding: 5px 9px; border-radius: 6px; }
       #savebtn:hover { background: rgba(255,255,255,0.08); }
+      #achv {
+        position: fixed; inset: 0; z-index: 20; display: flex; align-items: center; justify-content: center;
+        background: rgba(6,7,12,0.6);
+      }
+      #achv[hidden] { display: none; }
+      #achv .box {
+        position: relative; width: min(720px, 94vw); max-height: 88vh; display: flex; flex-direction: column;
+        padding: 18px 20px 14px; border-radius: 12px; background: #1b1d25; border: 1px solid var(--line);
+        box-shadow: 0 12px 40px rgba(0,0,0,0.5);
+      }
+      #achv .close { position: absolute; top: 10px; right: 12px; border: 0; background: transparent; font-size: 20px; color: var(--quiet); }
+      #achv .head { display: flex; gap: 18px; align-items: center; }
+      #achv .big { width: 180px; height: 180px; flex: none; }
+      #achv .who { flex: 1; }
+      #achv .title { margin: 0; color: var(--quiet); }
+      #achv h2 { margin: 2px 0 8px; font-size: 26px; letter-spacing: 0.08em; }
+      #achv[data-side="god"] h2 { color: #ffd75e; }
+      #achv[data-side="demon"] h2 { color: #d08bff; }
+      #achv .bar { height: 8px; background: rgba(255,255,255,0.1); border-radius: 4px; overflow: hidden; }
+      #achv .bar .fill { height: 100%; border-radius: 4px; }
+      #achv[data-side="god"] .bar .fill { background: linear-gradient(90deg, #f6c445, #fff0a8); }
+      #achv[data-side="demon"] .bar .fill { background: linear-gradient(90deg, #7b2fd1, #d27bff); }
+      #achv .next, #achv .unlocks { margin: 6px 0 0; color: var(--quiet); line-height: 1.5; }
+      #achv .wallet { display: flex; align-items: center; gap: 10px; margin-top: 10px; }
+      #achv .wallet .cur { font-size: 16px; font-weight: 600; }
+      #achv button.exchange, #achv .tabs button {
+        border: 1px solid var(--line); background: rgba(255,255,255,0.06); border-radius: 6px; padding: 5px 12px;
+      }
+      #achv button.exchange:hover:not(:disabled), #achv .tabs button:hover { background: rgba(255,255,255,0.14); }
+      #achv button:disabled { opacity: 0.4; cursor: default; }
+      #achv .tabs { display: flex; gap: 6px; margin: 14px 0 6px; }
+      #achv .tabs button.on { border-color: var(--accent); color: var(--accent); }
+      #achv .list { list-style: none; margin: 0; padding: 0; overflow-y: auto; }
+      #achv .list li {
+        display: grid; grid-template-columns: 2em 1fr 9em; gap: 4px 10px; align-items: center;
+        padding: 8px 4px; border-top: 1px solid var(--line);
+      }
+      #achv .list li .medal { font-size: 22px; text-align: center; grid-row: span 2; }
+      #achv .list li .name { font-weight: 600; }
+      #achv .list li .desc { color: var(--quiet); grid-column: 2; }
+      #achv .list li .prog { grid-column: 3; grid-row: 1 / span 2; text-align: right; font-size: 12px; color: var(--quiet); }
+      #achv .list li .prog .bar { margin-top: 4px; height: 5px; }
+      #achv .list li.done .name::after { content: ' ✓'; color: #7be07b; }
+      #achv .list li:not(.done) .medal { filter: grayscale(1); opacity: 0.45; }
+      #achv .note { margin: 10px 0 0; color: var(--quiet); font-size: 12px; }
+
       #savemenu {
         position: fixed; inset: 0; z-index: 20; display: flex; align-items: center; justify-content: center;
         background: rgba(6,7,12,0.6);
@@ -252,7 +304,7 @@
 
     <div id="topbar">
       <span id="clock"></span>
-      <div id="power"><span class="side"></span><div class="meter"><div class="fill"></div></div><span class="value"></span><span class="rate"></span></div>
+      <div id="power"><button class="me" title="成就與等級（H）"><canvas class="avatar" width="64" height="64"></canvas><span class="side"></span></button><div class="meter"><div class="fill"></div></div><span class="value"></span><span class="rate"></span></div>
       <div id="speed">
         <button data-speed="0" title="空白鍵">暫停</button>
         <button data-speed="1" title="1×（1）">1×</button>
@@ -308,6 +360,26 @@
     <div id="spellbar"></div>
     <div id="spelltip" hidden></div>
     <div id="toasts"></div>
+
+    <div id="achv" hidden>
+      <div class="box">
+        <button class="close" title="關閉（Esc）">×</button>
+        <div class="head">
+          <canvas class="big" width="360" height="360"></canvas>
+          <div class="who">
+            <p class="title"></p>
+            <h2 class="rankname"></h2>
+            <div class="bar"><div class="fill"></div></div>
+            <p class="next"></p>
+            <p class="unlocks"></p>
+            <div class="wallet"><span class="cur"></span><button class="exchange"></button></div>
+          </div>
+        </div>
+        <div class="tabs"><button data-side="god">😇 神的成就</button><button data-side="demon">😈 魔的成就</button></div>
+        <ul class="list"></ul>
+        <p class="note">各陣營有多少人達成每個成就，要等公開版（M6）連上伺服器後才看得到。</p>
+      </div>
+    </div>
 
     <div id="savemenu" hidden>
       <div class="box">

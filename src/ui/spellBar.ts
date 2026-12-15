@@ -2,7 +2,10 @@ import { castBlocker, formatMinutes } from '../sim/commands';
 import { type Spell, spellsFor } from '../sim/spells';
 import type { Side, World } from '../sim/world';
 
-/** Bottom bar with the player's five spells. */
+/** Keyboard keys for the spells, in bar order. */
+export const SPELL_KEYS = ['4', '5', '6', '7', '8', '9', '0'];
+
+/** Bottom bar with the player's spells (the higher ones locked until the rank allows). */
 export class SpellBar {
   private el = document.querySelector<HTMLDivElement>('#spellbar')!;
   private tip = document.querySelector<HTMLDivElement>('#spelltip')!;
@@ -19,6 +22,7 @@ export class SpellBar {
       const blocker = castBlocker(world, spell.id);
       btn.classList.toggle('blocked', blocker !== null);
       btn.classList.toggle('active', spell.id === activeId);
+      btn.classList.toggle('locked', (spell.rank ?? 1) > world.player.rank);
       const cd = (world.player.cooldowns[spell.id] ?? 0) - world.time;
       const cdEl = btn.querySelector<HTMLSpanElement>('.cd')!;
       cdEl.hidden = cd <= 0;
@@ -37,8 +41,8 @@ export class SpellBar {
       const btn = document.createElement('button');
       btn.className = `spell tier-${spell.tier}`;
       btn.innerHTML = `
-        <span class="key">${i + 4}</span>
-        <span class="tier">${spell.tier}</span>
+        <span class="key">${SPELL_KEYS[i] ?? ''}</span>
+        <span class="tier">${spell.rank && spell.rank > 1 ? `Lv${spell.rank}` : spell.tier}</span>
         <span class="name">${spell.name}</span>
         <span class="cost">${spell.cost}</span>
         <span class="cd" hidden></span>`;
@@ -51,7 +55,7 @@ export class SpellBar {
   }
 
   private showTip(spell: Spell, btn: HTMLButtonElement): void {
-    const target = { one: '一位居民', two: '兩位居民', city: '全城' }[spell.target];
+    const target = { one: '一位居民', two: '兩位居民', building: '一棟大樓', city: '全城' }[spell.target];
     const blocker = btn.dataset.blocker;
     this.tip.innerHTML = `<b>${spell.name}</b><span class="meta">${spell.tier} · ${spell.cost} 點 · 目標：${target} · 冷卻 ${formatMinutes(spell.cooldown)}</span><p>${spell.desc}</p>${blocker ? `<p class="why">${blocker}</p>` : ''}`;
     this.tip.hidden = false;

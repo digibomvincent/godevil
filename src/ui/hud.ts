@@ -1,3 +1,5 @@
+import { rankName } from '../meta/achievements';
+import { drawAvatar } from '../render/avatar';
 import { INCIDENTS, activeIncidents } from '../sim/systems/incidents';
 import { POWER_MAX, powerRate } from '../sim/systems/power';
 import { SEASON_NAMES, WEEKDAY_NAMES, dayOf, daylight, formatClock, hourOf, seasonOf, weekdayOf, yearOf } from '../sim/time';
@@ -19,8 +21,10 @@ export class Hud {
   private fill = this.power.querySelector<HTMLDivElement>('.fill')!;
   private value = this.power.querySelector<HTMLSpanElement>('.value')!;
   private rate = this.power.querySelector<HTMLSpanElement>('.rate')!;
+  private avatar = this.power.querySelector<HTMLCanvasElement>('.avatar')!;
 
-  constructor(onSpeed: (speed: Speed) => void) {
+  constructor(onSpeed: (speed: Speed) => void, onMe: () => void) {
+    this.power.querySelector('.me')!.addEventListener('click', () => onMe());
     for (const btn of this.buttons) {
       btn.addEventListener('click', () => onSpeed(Number(btn.dataset.speed) as Speed));
     }
@@ -39,7 +43,10 @@ export class Hud {
     const p = world.player;
     const label = SIDE_LABEL[p.side];
     this.power.dataset.side = p.side;
-    this.side.textContent = `${label.icon} ${label.name}`;
+    this.side.textContent = rankName(p.side, p.rank);
+    const ctx = this.avatar.getContext('2d')!;
+    ctx.clearRect(0, 0, this.avatar.width, this.avatar.height);
+    drawAvatar(ctx, p.side, p.rank, 32, 34, 60, performance.now() / 1000);
     this.fill.style.width = `${(p.power / POWER_MAX) * 100}%`;
     this.value.textContent = String(Math.floor(p.power));
     const rate = powerRate(world);

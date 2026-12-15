@@ -9,6 +9,8 @@ import {
 } from './world';
 import { logEvent } from './events';
 import { clampRel, quarrel } from './systems/social';
+import { POWER_MAX } from './systems/power';
+import { incidentAt, startIncident, typhoonNow } from './systems/incidents';
 
 /** Minutes the same resident is shielded from further spells after being targeted. */
 export const TARGET_COOLDOWN = 60;
@@ -26,15 +28,33 @@ export function chooseSide(world: World, side: Side): void {
   world.player.cooldowns = {};
 }
 
+/** Add power points from outside the city (achievement rewards exchanged by the player). Returns what was added. */
+export function grantPower(world: World, amount: number): number {
+  const p = world.player;
+  const added = Math.max(0, Math.min(amount, POWER_MAX - p.power));
+  p.power += added;
+  return added;
+}
+
 /** Why a spell cannot be cast right now (null if it can). Targets are checked when given. */
 export function castBlocker(world: World, spellId: string, targets?: Id[]): string | null {
   const spell = spellById(spellId);
   const p = world.player;
   if (spell.side !== p.side) return '不是你陣營的法術';
+  if ((spell.rank ?? 1) > (p.rank ?? 1)) return `等級 ${spell.rank} 才能使用（目前等級 ${p.rank ?? 1}）`;
+  if (spell.special === 'typhoon' && typhoonNow(world)) return '颱風已經在肆虐了';
   if (p.power < spell.cost) return `點數不足（需要 ${spell.cost}）`;
   const cd = p.cooldowns[spell.id] ?? 0;
   if (cd > world.time) return `冷卻中，還要 ${formatMinutes(cd - world.time)}`;
   if (!targets) return null;
+  if (spell.target === 'building') {
+    const b = targets.length === 1 ? world.buildings[targets[0]] : undefined;
+    if (!b) return '需要選一棟大樓';
+    if (spell.special === 'fire' && b.type === 'park') return '公園燒不起來';
+    if (spell.special === 'fire' && incidentAt(world, b.id, 'fire')) return '這棟樓已經在燒了';
+    if (spell.special !== 'fire' && occupants(world, b.id).length === 0) return '這棟樓現在沒有人';
+    return null;
+  }
   const need = spell.target === 'one' ? 1 : spell.target === 'two' ? 2 : 0;
   if (targets.length !== need) return need === 2 ? '需要選兩位居民' : '需要選一位居民';
   if (need === 2 && targets[0] === targets[1]) return '要選兩位不同的居民';
@@ -55,18 +75,25 @@ export function castSpell(world: World, spellId: string, targets: Id[]): CastRes
   const p = world.player;
   p.power -= spell.cost;
   p.cooldowns[spell.id] = world.time + spell.cooldown;
-  for (const id of targets) p.cooldowns[`target:${id}`] = world.time + TARGET_COOLDOWN;
-
-  const affected = spell.target === 'city' ? Object.values(world.residents) : targets.map((id) => world.residents[id]);
+  const affected =
+    spell.target === 'city'
+      ? Object.values(world.residents)
+      : spell.target === 'building'
+        ? occupants(world, targets[0])
+        : targets.map((id) => world.residents[id]);
+  if (spell.target !== 'building') for (const id of targets) p.cooldowns[`target:${id}`] = world.time + TARGET_COOLDOWN;
+  // Remember whom the player has touched, so achievements can credit what happens to them next.
+  if (spell.target !== 'city') for (const r of affected) p.touched[r.id] = world.time;
   const feedback: Feedback[] = [];
   for (const r of affected) {
     for (const [k, v] of Object.entries(spell.add ?? {}) as [StatPath, number][]) addStat(r, k, v);
+    if (spell.money) r.money += spell.money;
     if (spell.modifier) {
       const { duration, ...rest } = spell.modifier;
       r.modifiers.push({ source: spell.id, side: spell.side, expiresAt: world.time + duration, ...rest });
     }
   }
-  if (spell.target === 'city') feedback.push({ residentId: null, text: spell.feedback });
+  if (spell.target === 'city' || affected.length === 0) feedback.push({ residentId: null, text: spell.feedback });
   else for (const r of affected) feedback.push({ residentId: r.id, text: spell.feedback });
 
   if (spell.relation && affected.length === 2) {
@@ -75,15 +102,19 @@ export function castSpell(world: World, spellId: string, targets: Id[]): CastRes
     b.relations[a.id] = clampRel((b.relations[a.id] ?? 0) + spell.relation);
   }
 
-  const vars: Record<string, string> = { a: affected[0]?.name ?? '', b: affected[1]?.name ?? '', place: '' };
-  runSpecial(world, spell, affected, rng, feedback, vars);
+  const building = spell.target === 'building' ? world.buildings[targets[0]] : null;
+  const vars: Record<string, string> = { a: affected[0]?.name ?? '', b: affected[1]?.name ?? '', place: building?.name ?? '' };
+  const actors = runSpecial(world, spell, affected, targets, rng, feedback, vars) ?? (spell.target === 'city' ? [] : affected);
 
   if (spell.event) {
+    const where = building
+      ? { kind: 'building' as const, buildingId: building.id, floor: building.floors[0].level, roomId: building.floors[0].rooms[0].id }
+      : actors[0]?.location ?? null;
     logEvent(world, {
       type: `spell:${spell.id}`,
       drama: spell.event.drama,
-      actors: spell.target === 'city' ? [] : affected.map((r) => r.id),
-      where: spell.target === 'city' ? null : affected[0].location,
+      actors: actors.map((r) => r.id),
+      where,
       text: spell.event.text.replace(/\{(\w+)\}/g, (_, k: string) => vars[k] ?? ''),
     });
   }
@@ -91,8 +122,58 @@ export function castSpell(world: World, spellId: string, targets: Id[]): CastRes
   return { ok: true, feedback };
 }
 
-function runSpecial(world: World, spell: Spell, affected: Resident[], rng: Rng, feedback: Feedback[], vars: Record<string, string>): void {
+/** Everyone inside a building right now. */
+function occupants(world: World, buildingId: Id): Resident[] {
+  return Object.values(world.residents).filter((r) => r.location.kind === 'building' && r.location.buildingId === buildingId);
+}
+
+/** Who sees something happen to `r`: the same room, or close by on the street. */
+export function witnessesOf(world: World, r: Resident): Resident[] {
+  const loc = r.location;
+  return Object.values(world.residents).filter((o) => {
+    if (o === r) return false;
+    const l = o.location;
+    if (loc.kind === 'building') return l.kind === 'building' && l.roomId === loc.roomId;
+    return l.kind === 'street' && Math.abs(l.x - loc.x) + Math.abs(l.y - loc.y) <= 4;
+  });
+}
+
+/** Minutes an apparition stays visible. */
+export const APPARITION_MINUTES = 30;
+
+/** Code-driven effects. Returns the residents the event is about, when that differs from the targets. */
+function runSpecial(
+  world: World, spell: Spell, affected: Resident[], targets: Id[], rng: Rng, feedback: Feedback[], vars: Record<string, string>,
+): Resident[] | void {
   switch (spell.special) {
+    case 'manifest': {
+      const r = affected[0];
+      const seen = witnessesOf(world, r);
+      for (const w of [r, ...seen]) {
+        for (const [k, v] of Object.entries(spell.witness ?? {}) as [StatPath, number][]) addStat(w, k, v);
+        w.moment = { kind: spell.side === 'god' ? 'love' : 'fight', withId: null, until: world.time + APPARITION_MINUTES };
+      }
+      for (const w of seen) feedback.push({ residentId: w.id, text: spell.side === 'god' ? '看見了神' : '看見了惡魔' });
+      world.apparitions.push({
+        id: `a${world.nextId++}`, side: spell.side, rank: world.player.rank, residentId: r.id,
+        where: { ...r.location }, start: world.time, until: world.time + APPARITION_MINUTES,
+      });
+      vars.c = String(seen.length + 1);
+      vars.place = r.location.kind === 'building' ? world.buildings[r.location.buildingId].name : '街頭';
+      return [r, ...seen];
+    }
+    case 'fire': {
+      startIncident(world, rng, 'fire', targets[0]);
+      return;
+    }
+    case 'typhoon': {
+      startIncident(world, rng, 'typhoon');
+      return;
+    }
+    case 'healAll': {
+      for (const r of affected) r.health = 100;
+      return;
+    }
     case 'meet': {
       // Send both to the same open park or restaurant, nearest to the two of them.
       const [a, b] = affected;

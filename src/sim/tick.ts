@@ -21,6 +21,9 @@ export function step(world: World): void {
   regenPower(world);
   world.time += 1;
   if (world.time % 60 === 0) hourlyIncidents(world, rng);
+  if (world.apparitions.length > 0 && world.apparitions[0].until <= world.time) {
+    world.apparitions = world.apparitions.filter((a) => a.until > world.time);
+  }
   if (world.time % MINUTES_PER_DAY === 0) {
     dailyEconomy(world);
     fadeRelations(world);

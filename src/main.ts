@@ -3,9 +3,9 @@ import { Effects } from './render/fx';
 import { type ResidentMark, drawMap } from './render/mapView';
 import { mapPosition } from './render/positions';
 import { generateWorld } from './sim/cityGen';
-import { castSpell, chooseSide } from './sim/commands';
+import { castBlocker, castSpell, chooseSide, grantPower } from './sim/commands';
 import { DRAMA_CHRONICLE } from './sim/events';
-import { spellById } from './sim/spells';
+import { spellById, spellsFor } from './sim/spells';
 import { Rng } from './sim/rng';
 import { deserialize } from './sim/save';
 import { type IncidentType, startIncident } from './sim/systems/incidents';
@@ -19,7 +19,10 @@ import { Hud, SIDE_LABEL, type Speed } from './ui/hud';
 import { AUTO_SLOT, SaveMenu, saveStore } from './ui/saveMenu';
 import { SectionPanel } from './ui/sectionPanel';
 import { SidePicker } from './ui/sidePicker';
-import { SpellBar } from './ui/spellBar';
+import { SPELL_KEYS, SpellBar } from './ui/spellBar';
+import { AchievementsPanel } from './ui/achievementsPanel';
+import { loadProfile, saveProfile } from './ui/profileStore';
+import { ACHIEVEMENTS, AchievementTracker, TIERS, type Unlock, rankName, rankOf } from './meta/achievements';
 import { Toasts } from './ui/toast';
 
 const canvas = document.querySelector<HTMLCanvasElement>('#view')!;
@@ -56,7 +59,12 @@ let targeting: { spellId: string; picked: string[] } | null = null;
 /** How many world events have already been announced. */
 let eventsSeen = 0;
 
-const hud = new Hud((s) => setSpeed(s));
+const hud = new Hud(
+  (s) => setSpeed(s),
+  () => openAchievements(),
+);
+/** The player's achievements and currency (kept in this browser, across cities). */
+const tracker = new AchievementTracker(loadProfile());
 const toasts = new Toasts();
 const director = new Director();
 const card = new FollowCard(
@@ -102,13 +110,63 @@ const saves = new SaveMenu({
   },
 });
 saveBtn.addEventListener('click', () => saves.open());
+const achievements = new AchievementsPanel({
+  tracker: () => tracker,
+  world: () => world,
+  exchange: () => exchangeCurrency(),
+  toggled: (open) => {
+    if (open) {
+      speedBeforeMenu = speed;
+      speed = 0;
+    } else if (!picker.isOpen) {
+      speed = speedBeforeMenu;
+    }
+  },
+});
+
+function openAchievements(): void {
+  if (saves.isOpen) return;
+  achievements.toggle(world.player.side);
+}
+
+/** The world carries the player's rank so spells can be gated by it. */
+function syncRank(): void {
+  world.player.rank = rankOf(world.player.side, tracker.profile[world.player.side]);
+}
+
+function announceUnlocks(list: Unlock[]): void {
+  if (list.length === 0) return;
+  for (const u of list) {
+    const cur = ACHIEVEMENTS.currency[u.side];
+    toasts.show(`🏆 達成成就「${u.achievement.name}」（${TIERS[u.achievement.tier].name}）　+${u.reward} ${cur}`, u.side, 6000);
+    if (u.newRank) {
+      const spells = spellsFor(u.side).filter((s) => s.rank === u.newRank).map((s) => `「${s.name}」`).join('');
+      toasts.show(`✨ 升級為「${rankName(u.side, u.newRank)}」！解鎖新法術${spells}`, u.side, 8000);
+      fx.add({ kind: 'wave', residentId: null, side: u.side }, performance.now() / 1000);
+    }
+  }
+  syncRank();
+  saveProfile(tracker.profile);
+}
+
+function exchangeCurrency(): void {
+  const side = world.player.side;
+  const sp = tracker.profile[side];
+  const { cost, power } = ACHIEVEMENTS.exchange;
+  if (sp.currency < cost) return;
+  const added = grantPower(world, power);
+  if (added <= 0) return toasts.show('力量已經滿了', 'warn');
+  sp.currency -= cost;
+  saveProfile(tracker.profile);
+  toasts.show(`用 ${cost} ${ACHIEVEMENTS.currency[side]}換到 ${Math.round(added)} 點力量`, side);
+}
 // Closing the tab keeps the city: it is what "continue" on the opening screen picks up.
 addEventListener('pagehide', () => {
   if (!picker.isOpen) saves.autosave(world);
 });
 
 function setSpeed(s: Speed): void {
-  if (picker.isOpen || saves.isOpen) return;
+  if (picker.isOpen || saves.isOpen || achievements.isOpen) return;
   speed = s;
 }
 
@@ -129,6 +187,9 @@ function placeTopbar(): void {
   // The spell bar and the director's caption sit clear of the chronicle in the bottom-left corner.
   const spellbar = document.querySelector<HTMLDivElement>('#spellbar')!;
   const chronRight = chronicle.collapsed ? 0 : 320;
+  // Two rows of spells when one row would run under the chronicle or the cutaway.
+  spellbar.classList.remove('wrap');
+  if (spellbar.offsetWidth > w - chronRight - 20) spellbar.classList.add('wrap');
   const bottomLeft = `${Math.max(w / 2, chronRight + spellbar.offsetWidth / 2 + 10)}px`;
   spellbar.style.left = bottomLeft;
   caption.style.left = bottomLeft;
@@ -151,6 +212,7 @@ function resetView(next: World): void {
   seed = world.seed;
   eventsSeen = world.events.length;
   autosavedDay = dayOf(world.time);
+  tracker.begin(world);
   director.reset();
   chronicle.reset();
   fx.list.length = 0;
@@ -172,6 +234,7 @@ function newCity(next: number): void {
 /** A loaded city starts paused, so the player can look around first. */
 function loadWorld(next: World): void {
   resetView(next);
+  syncRank();
   picker.close();
   speed = 0;
   speedBeforeMenu = 0;
@@ -190,6 +253,7 @@ function continueAutosave(): void {
 
 function startGame(side: Side): void {
   chooseSide(world, side);
+  syncRank();
   speed = 1;
   const label = SIDE_LABEL[side];
   toasts.show(`你是${label.name}。居民的${label.source}會為你帶來力量，點下方法術施展。`, side, 6000);
@@ -292,6 +356,11 @@ function startSpell(spellId: string): void {
   if (picker.isOpen) return;
   if (targeting?.spellId === spellId) return cancelTargeting();
   const spell = spellById(spellId);
+  const blocker = castBlocker(world, spellId);
+  if (blocker) {
+    cancelTargeting();
+    return toasts.show(`${spell.name}：${blocker}`, 'warn');
+  }
   if (spell.target === 'city') {
     cancelTargeting();
     return cast(spellId, []);
@@ -303,6 +372,12 @@ function startSpell(spellId: string): void {
 function addTarget(residentId: string): void {
   if (!targeting) return;
   const spell = spellById(targeting.spellId);
+  // Building spells: picking someone means picking where they are.
+  if (spell.target === 'building' && world.residents[residentId]) {
+    const loc = world.residents[residentId].location;
+    if (loc.kind !== 'building') return;
+    residentId = loc.buildingId;
+  }
   if (targeting.picked.includes(residentId)) return;
   targeting.picked.push(residentId);
   const need = spell.target === 'two' ? 2 : 1;
@@ -323,8 +398,9 @@ function cast(spellId: string, targets: string[]): void {
     toasts.show(`${spell.name}：${result.reason}`, 'warn');
     return;
   }
+  announceUnlocks(tracker.onCast(world, spellId, Date.now()));
   if (spell.target === 'city') fx.add({ kind: 'wave', residentId: null, side: spell.side }, now);
-  for (const id of targets) fx.add({ kind: 'burst', residentId: id, side: spell.side }, now);
+  for (const id of targets) if (world.residents[id]) fx.add({ kind: 'burst', residentId: id, side: spell.side }, now);
   // Same words at the same spot read once: one line for a pair, "×N" for a building.
   const groups = new Map<string, { residentId: string | null; text: string; n: number }>();
   for (const f of result.feedback) {
@@ -351,11 +427,16 @@ function updateTargetHint(): void {
   targetHint.hidden = targeting === null;
   if (!targeting) return;
   const spell = spellById(targeting.spellId);
+  if (spell.target === 'building') {
+    targetHint.textContent = `${spell.name}：在地圖上點一棟大樓（或剖面圖裡的人）· 右鍵或 Esc 取消`;
+    return;
+  }
   const which = spell.target === 'two' ? (targeting.picked.length === 0 ? '選第一位居民' : '再選第二位居民') : '選一位居民';
   targetHint.textContent = `${spell.name}：${which}（地圖或剖面圖上點人；點大樓可打開剖面）· 右鍵或 Esc 取消`;
 }
 
 function handleMapClick(sx: number, sy: number): void {
+  const pickBuilding = targeting && spellById(targeting.spellId).target === 'building';
   let best: ResidentMark | null = null;
   let bestD = Infinity;
   for (const m of marks) {
@@ -365,7 +446,7 @@ function handleMapClick(sx: number, sy: number): void {
       bestD = d;
     }
   }
-  if (best) {
+  if (best && !pickBuilding) {
     if (targeting) addTarget(best.id);
     else follow(best.id);
     return;
@@ -374,7 +455,8 @@ function handleMapClick(sx: number, sy: number): void {
   const hit = Object.values(world.buildings).find(
     (b) => w.x >= b.footprint.x && w.x < b.footprint.x + b.footprint.w && w.y >= b.footprint.y && w.y < b.footprint.y + b.footprint.h,
   );
-  if (hit) openBuilding(hit.id);
+  if (hit && pickBuilding) addTarget(hit.id);
+  else if (hit) openBuilding(hit.id);
 }
 
 // --- Map input: drag to pan, wheel to zoom, click to select. ---
@@ -433,6 +515,10 @@ addEventListener('keydown', (e) => {
     if (e.key === 'Escape') saves.close();
     return;
   }
+  if (achievements.isOpen) {
+    if (e.key === 'Escape' || e.key === 'h') achievements.close();
+    return;
+  }
   if (picker.isOpen) return;
   const step = 40;
   const pan = (dx: number, dy: number) => {
@@ -451,8 +537,9 @@ addEventListener('keydown', (e) => {
     case '1': setSpeed(1); break;
     case '2': setSpeed(4); break;
     case '3': setSpeed(16); break;
-    case '4': case '5': case '6': case '7': case '8': {
-      const id = spellBar.spellAt(Number(e.key) - 4);
+    case 'h': openAchievements(); break;
+    case '4': case '5': case '6': case '7': case '8': case '9': case '0': {
+      const id = spellBar.spellAt(SPELL_KEYS.indexOf(e.key));
       if (id) startSpell(id);
       break;
     }
@@ -568,6 +655,8 @@ function frame(nowMs: number): void {
   hud.update(world, speed);
   spellBar.update(world, targeting?.spellId ?? null);
   announceEvents(nowMs);
+  if (!picker.isOpen) announceUnlocks(tracker.update(world, Date.now()));
+  achievements.draw(nowMs);
   chronicle.update(world);
   placeTopbar();
   if (followId && nowMs - lastCard > 150) {

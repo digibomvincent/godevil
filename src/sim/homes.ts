@@ -69,4 +69,5 @@ export function removeResident(world: World, id: Id): void {
     for (const f of b.floors) for (const room of f.rooms) if (room.ownerId === id) delete room.ownerId;
   }
   delete world.player.cooldowns[`target:${id}`];
+  delete world.player.touched[id];
 }

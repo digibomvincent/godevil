@@ -1,4 +1,6 @@
 /** Drawing for incidents (fire, smoke, typhoon rain, blackout notices), shared by map and cutaway. */
+import type { Apparition, Side } from '../sim/world';
+import { drawAvatar } from './avatar';
 import { hash } from './style';
 
 type Ctx = CanvasRenderingContext2D;
@@ -100,4 +102,35 @@ export function hazardTag(ctx: Ctx, text: string, cx: number, cy: number, color:
   ctx.textBaseline = 'middle';
   ctx.fillText(text, cx, cy + 0.5);
   ctx.restore();
+}
+
+/** 0–1: apparitions fade in over a few game minutes and out at the end. */
+export function apparitionAlpha(a: Apparition, time: number, alpha = 0): number {
+  const t = time + alpha;
+  return Math.max(0, Math.min(1, (t - a.start) / 3, (a.until - t) / 5));
+}
+
+/** The player standing in the city: a column of light (or shadow) with the figure in it. */
+export function drawApparition(ctx: Ctx, side: Side, rank: number, cx: number, footY: number, size: number, t: number, alpha: number): void {
+  if (alpha <= 0) return;
+  ctx.save();
+  ctx.globalAlpha = alpha;
+  const g = ctx.createLinearGradient(0, footY - size * 2.2, 0, footY);
+  if (side === 'god') {
+    g.addColorStop(0, 'rgba(255,240,180,0)');
+    g.addColorStop(1, 'rgba(255,236,160,0.45)');
+  } else {
+    g.addColorStop(0, 'rgba(60,0,40,0)');
+    g.addColorStop(1, 'rgba(90,10,60,0.5)');
+  }
+  ctx.fillStyle = g;
+  ctx.beginPath();
+  ctx.moveTo(cx - size * 0.25, footY - size * 2.2);
+  ctx.lineTo(cx + size * 0.25, footY - size * 2.2);
+  ctx.lineTo(cx + size * 0.55, footY);
+  ctx.lineTo(cx - size * 0.55, footY);
+  ctx.closePath();
+  ctx.fill();
+  ctx.restore();
+  drawAvatar(ctx, side, rank, cx, footY - size * 0.5, size, t, alpha);
 }

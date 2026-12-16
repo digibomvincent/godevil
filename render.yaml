@@ -1,0 +1,8 @@
+# Render Blueprint: the single-player game as a free static site.
+services:
+  - type: web
+    name: godevil
+    runtime: static
+    branch: claude/nice-newton-st3re4
+    buildCommand: npm ci && npm run build
+    staticPublishPath: ./dist

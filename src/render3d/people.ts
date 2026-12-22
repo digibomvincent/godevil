@@ -5,7 +5,7 @@ import type { Resident } from '../sim/world';
 import { INTERIOR_SCALE } from './interior';
 
 /** Base poses plus activities: typing and eating sit, cooking, exercising and talking stand. */
-export type Pose = 'stand' | 'walk' | 'sit' | 'lie' | 'type' | 'eat' | 'cook' | 'exercise' | 'talk';
+export type Pose = 'stand' | 'walk' | 'sit' | 'lie' | 'type' | 'eat' | 'cook' | 'exercise' | 'talk' | 'cheer' | 'punch' | 'sad';
 
 const SEATED = new Set<Pose>(['sit', 'type', 'eat']);
 

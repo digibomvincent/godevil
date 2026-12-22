@@ -760,7 +760,7 @@ function frame(nowMs: number): void {
   if (!picker.isOpen) updateDirector(nowMs);
   trackFollowed();
   if (mode3d && view3d) {
-    marks = view3d.render(world, ctx, { alpha: tickProgress, selectedId: followId, targetIds: targeting?.picked ?? [], fx, now, running: speed > 0 });
+    marks = view3d.render(world, ctx, { alpha: tickProgress, selectedId: followId, targetIds: targeting?.picked ?? [], fx, now, running: speed > 0, speed });
     floorBar.update(world, view3d.cutId, view3d.cutLevel);
   } else {
     marks = drawMap(ctx, world, cam2d, {

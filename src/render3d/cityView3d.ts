@@ -18,6 +18,7 @@ import { seasonOf, solarHour } from '../sim/time';
 import type { Building, Floor, Location, Resident, Room, World } from '../sim/world';
 import { type RoomFurniture, type RoomRect, type Spot, furnishRoom } from './interior';
 import { FIGURE_H, Figure, type Pose } from './people';
+import { ModelFigure, type PeopleKit, loadPeople } from './models';
 import { ATLAS, facadeTextures, groundTexture } from './textures';
 import { ApparitionView } from './apparition';
 import { Street } from './street';
@@ -39,6 +40,8 @@ export interface View3DOptions {
   now: number;
   /** Whether the clock is running (cars and weather stand still while paused). */
   running: boolean;
+  /** Game speed (ticks per second), so people animate faster when the game does. */
+  speed?: number;
 }
 
 /** An orbiting camera with the same pan/zoom/fit interface as the 2D map camera (x, y in tiles). */
@@ -272,7 +275,9 @@ export class CityView3D {
   private skyKey = '';
   private world: World | null = null;
   private buildings = new Map<string, BuildingView>();
-  private figures = new Map<string, Figure>();
+  private figures = new Map<string, Figure | ModelFigure>();
+  /** Character models, once loaded (box figures stand in until then, or if loading fails). */
+  private kit: PeopleKit | null = null;
   private lastPos = new Map<string, { x: number; z: number; rot: number }>();
   private cityGroup = new THREE.Group();
   private figureGroup = new THREE.Group();
@@ -297,7 +302,7 @@ export class CityView3D {
   constructor(readonly canvas: HTMLCanvasElement) {
     this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
     this.renderer.shadowMap.enabled = true;
-    this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    this.renderer.shadowMap.type = THREE.PCFShadowMap;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
     this.renderer.toneMappingExposure = 1.05;
     this.skyCanvas.width = 2;
@@ -337,6 +342,7 @@ export class CityView3D {
       this.scene.add(ring);
     }
     this.cam.pick = (sx, sy) => this.groundAt(sx, sy);
+    void loadPeople().then((kit) => (this.kit = kit));
   }
 
   resize(w: number, h: number, dpr: number): void {
@@ -697,10 +703,10 @@ export class CityView3D {
     this.cam.apply();
     this.updateLights(world, hour, dark, storm);
     this.updateBuildings(world, dark);
-    this.updatePeople(world, opts);
-    this.updateFires(world, opts.now);
     const dt = opts.running ? Math.min(0.25, Math.max(0, opts.now - this.lastNow)) : 0;
     this.lastNow = opts.now;
+    this.updatePeople(world, opts, dt * Math.min(3, Math.max(1, Math.sqrt(opts.speed ?? 1))));
+    this.updateFires(world, opts.now);
     this.street.update(dt, hour, dark);
     // Snow on some winter days (the same days every time for a given city).
     const day = Math.floor(world.time / 1440);
@@ -848,7 +854,7 @@ export class CityView3D {
     return out;
   }
 
-  private updatePeople(world: World, opts: View3DOptions): void {
+  private updatePeople(world: World, opts: View3DOptions, animDt: number): void {
     const t = opts.now;
     this.visible = [];
     const indoor = new Map<string, { spot: Spot; pose: Pose; v: BuildingView; index: number }>();
@@ -897,8 +903,16 @@ export class CityView3D {
         if (fig) fig.group.visible = false;
         continue;
       }
+      // Big feelings show on people who are standing about.
+      const m = r.moment && r.moment.until > world.time ? r.moment.kind : null;
+      if (m && (pose === 'stand' || pose === 'talk')) pose = m === 'fight' ? 'punch' : m === 'sad' ? 'sad' : m === 'chat' ? 'talk' : 'cheer';
+      if (fig && this.kit && fig instanceof Figure) {
+        // The models have arrived: swap out the stand-in.
+        this.figureGroup.remove(fig.group);
+        fig = undefined;
+      }
       if (!fig) {
-        fig = new Figure(r);
+        fig = this.kit ? new ModelFigure(r, this.kit) : new Figure(r);
         this.figures.set(r.id, fig);
         this.figureGroup.add(fig.group);
       }
@@ -907,6 +921,7 @@ export class CityView3D {
       fig.group.position.copy(pos);
       fig.group.rotation.y = rot;
       fig.setPose(pose, t);
+      if (fig instanceof ModelFigure) fig.update(animDt, true);
       this.lastPos.set(r.id, { x: pos.x, z: pos.z, rot });
       this.visible.push({ r, pos, indoors: isIndoors });
     }
@@ -916,7 +931,10 @@ export class CityView3D {
         this.figureGroup.remove(fig.group);
         this.figures.delete(id);
         this.lastPos.delete(id);
-      } else if (!seen.has(id)) fig.group.visible = false;
+      } else if (!seen.has(id)) {
+        fig.group.visible = false;
+        if (fig instanceof ModelFigure) fig.update(0, false);
+      }
     }
     // Rings under the followed person and spell targets.
     const ringed = [

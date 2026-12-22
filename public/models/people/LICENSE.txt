@@ -1,0 +1,7 @@
+Resident models and animations
+
+Source: "Ultimate Animated Character Pack" by Quaternius (https://quaternius.com)
+License: CC0 1.0 Universal (public domain) — free for any use, no attribution required.
+Taken from the GLB conversion at https://github.com/Yametech12/ghostname-3d-assets
+and recompressed for this game with tools/compress-people.mjs (animations moved into
+one shared animations.glb, meshes simplified, meshopt compression).

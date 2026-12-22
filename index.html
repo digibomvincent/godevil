@@ -9,6 +9,22 @@
       html, body { margin: 0; height: 100%; overflow: hidden; background: #1e2027; color: var(--ink); font: 13px system-ui, -apple-system, "PingFang TC", "Noto Sans TC", sans-serif; }
       button { font: inherit; color: inherit; cursor: pointer; }
       #view { display: block; width: 100vw; height: 100vh; cursor: grab; touch-action: none; }
+      #view3d { position: fixed; inset: 0; width: 100vw; height: 100vh; display: block; }
+      #view3d[hidden] { display: none; }
+      body.mode3d #view { position: fixed; inset: 0; }
+      #viewbtn { border: 1px solid var(--line); background: transparent; padding: 5px 9px; border-radius: 6px; white-space: nowrap; }
+      #viewbtn:hover { background: rgba(255,255,255,0.08); }
+      #viewbtn.on { background: #b6e3a8; border-color: #b6e3a8; color: #14240f; font-weight: 600; }
+      #floorbar {
+        position: fixed; right: 14px; top: 62px; display: flex; align-items: center; gap: 6px; padding: 6px 8px 6px 12px;
+        background: var(--panel); border: 1px solid var(--line); border-radius: 10px; box-shadow: 0 4px 16px rgba(0,0,0,0.3);
+      }
+      #floorbar[hidden] { display: none; }
+      #floorbar .name { font-weight: 600; margin-right: 4px; white-space: nowrap; }
+      #floorbar .level { min-width: 3.2em; text-align: center; font-variant-numeric: tabular-nums; }
+      #floorbar button { border: 1px solid var(--line); background: transparent; border-radius: 6px; padding: 3px 8px; }
+      #floorbar button:hover { background: rgba(255,255,255,0.08); }
+      #floorbar button:disabled { opacity: 0.35; cursor: default; }
       #view.dragging { cursor: grabbing; }
 
       #topbar {
@@ -300,6 +316,7 @@
     </style>
   </head>
   <body>
+    <canvas id="view3d" hidden></canvas>
     <canvas id="view"></canvas>
 
     <div id="topbar">
@@ -312,10 +329,19 @@
         <button data-speed="16" title="16×（3）">16×</button>
       </div>
       <button id="director" title="導演模式（V）：鏡頭自動帶你看城裡發生的事">🎬 導演</button>
+      <button id="viewbtn" title="切換 3D／平面地圖（T）">🧊 3D</button>
       <button id="savebtn" title="存檔與讀檔">💾</button>
     </div>
 
     <div id="alerts" hidden></div>
+
+    <div id="floorbar" hidden>
+      <span class="name"></span>
+      <button class="down" title="下一層（PageDown 或 [）">▼</button>
+      <span class="level"></span>
+      <button class="up" title="上一層（PageUp 或 ]）">▲</button>
+      <button class="close" title="關上牆壁（Esc）">✕</button>
+    </div>
 
     <div id="follow" hidden>
       <button class="close" title="取消跟隨">×</button>

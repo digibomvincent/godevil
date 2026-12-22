@@ -1,4 +1,6 @@
 import { Camera } from './render/camera';
+import type { CityView3D } from './render3d/cityView3d';
+import { FloorBar } from './ui/floorBar';
 import { Effects } from './render/fx';
 import { type ResidentMark, drawMap } from './render/mapView';
 import { mapPosition } from './render/positions';
@@ -37,7 +39,15 @@ const saveBtn = document.querySelector<HTMLButtonElement>('#savebtn')!;
 const params = new URLSearchParams(location.search);
 let seed = Number(params.get('seed')) || Math.floor(Math.random() * 1e6);
 let world: World = generateWorld(seed);
-const cam = new Camera();
+const cam2d = new Camera();
+const canvas3d = document.querySelector<HTMLCanvasElement>('#view3d')!;
+/** The 3D city, made the first time it is switched on. */
+let view3d: CityView3D | null = null;
+const viewBtn = document.querySelector<HTMLButtonElement>('#viewbtn')!;
+/** Either view's camera: both pan, zoom and fit the same way, in map tiles. */
+type CamLike = Pick<Camera, 'x' | 'y' | 'viewW' | 'viewH' | 'resize' | 'panBy' | 'zoomAt' | 'fit' | 'clampTo'>;
+let cam: CamLike = cam2d;
+let mode3d = false;
 const fx = new Effects();
 
 /** Simulation speed: ticks (game minutes) per real second; 0 is paused. */
@@ -86,6 +96,10 @@ const panel = new SectionPanel(
   () => fitView(),
 );
 const spellBar = new SpellBar((id) => startSpell(id));
+const floorBar = new FloorBar(
+  (delta) => view3d?.floorBy(delta),
+  () => closeBuilding(),
+);
 const picker = new SidePicker(
   (side) => startGame(side),
   () => continueAutosave(),
@@ -203,6 +217,7 @@ function resize(): void {
   canvas.width = Math.round(innerWidth * dpr);
   canvas.height = Math.round(innerHeight * dpr);
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  view3d?.resize(innerWidth, innerHeight, dpr);
   fitView();
 }
 
@@ -219,7 +234,7 @@ function resetView(next: World): void {
   panTarget = null;
   cancelTargeting();
   unfollow();
-  panel.close();
+  closeBuilding();
   fitView();
   cam.fit(world.map.width, world.map.height);
   history.replaceState(null, '', `?seed=${seed}`);
@@ -269,15 +284,69 @@ function unfollow(): void {
   followId = null;
   cameraLocked = false;
   card.hide();
-  if (sectionFromFollow) panel.close();
+  if (sectionFromFollow) closeBuilding();
   sectionFromFollow = false;
 }
 
-function openBuilding(id: string): void {
-  panel.open(world.buildings[id]);
+/** Look inside a building: the cutaway panel on the 2D map, lowered walls in 3D. */
+function openBuilding(id: string, level?: number): void {
   sectionFromFollow = false;
+  if (view3d && mode3d) {
+    view3d.open(world, id, level);
+    const f = world.buildings[id].footprint;
+    if (!cameraLocked) panTarget = { x: f.x + f.w / 2, y: f.y + f.h / 2 };
+    return;
+  }
+  panel.open(world.buildings[id]);
   fitView();
 }
+
+function closeBuilding(): void {
+  panel.close();
+  view3d?.close();
+  fitView();
+}
+
+/** The building being looked into, in whichever view. */
+function openBuildingId(): string | null {
+  return mode3d ? (view3d?.cutId ?? null) : panel.buildingId;
+}
+
+async function setMode3d(on: boolean): Promise<void> {
+  if (on && !view3d) {
+    // Three.js is only downloaded the first time 3D is switched on.
+    viewBtn.disabled = true;
+    try {
+      const { CityView3D } = await import('./render3d/cityView3d');
+      view3d = new CityView3D(canvas3d);
+    } catch (e) {
+      toasts.show(`這台裝置無法顯示 3D：${(e as Error).message}`, 'warn');
+      return;
+    } finally {
+      viewBtn.disabled = false;
+    }
+    view3d.resize(innerWidth, innerHeight, window.devicePixelRatio || 1);
+  }
+  const was = openBuildingId();
+  closeBuilding();
+  mode3d = on;
+  localStorage.setItem('godevil.view', on ? '3d' : '2d');
+  document.body.classList.toggle('mode3d', on);
+  canvas3d.hidden = !on;
+  viewBtn.classList.toggle('on', on);
+  viewBtn.textContent = on ? '🗺 平面' : '🧊 3D';
+  const prev = { x: cam.x, y: cam.y };
+  cam = on ? view3d!.cam : cam2d;
+  fitView();
+  cam.fit(world.map.width, world.map.height);
+  if (was) {
+    cam.x = prev.x;
+    cam.y = prev.y;
+    if (world.buildings[was].type !== 'park') openBuilding(was);
+  }
+  hint.textContent = on ? HINT_3D : HINT_2D;
+}
+viewBtn.addEventListener('click', () => void setMode3d(!mode3d));
 
 /** Show where an event happened: follow its main character, or go to the place. */
 function goToEvent(e: GameEvent): void {
@@ -292,8 +361,7 @@ function goToEvent(e: GameEvent): void {
   } else if (where?.kind === 'street') {
     panTarget = { x: where.x + 0.5, y: where.y + 0.5 };
   } else {
-    panel.close();
-    fitView();
+    closeBuilding();
     cam.fit(world.map.width, world.map.height);
   }
 }
@@ -451,24 +519,38 @@ function handleMapClick(sx: number, sy: number): void {
     else follow(best.id);
     return;
   }
-  const w = cam.screenToWorld(sx, sy);
-  const hit = Object.values(world.buildings).find(
-    (b) => w.x >= b.footprint.x && w.x < b.footprint.x + b.footprint.w && w.y >= b.footprint.y && w.y < b.footprint.y + b.footprint.h,
-  );
+  let hit: World['buildings'][string] | undefined;
+  if (mode3d && view3d) {
+    const id = view3d.buildingAt(sx, sy);
+    hit = id ? world.buildings[id] : undefined;
+  } else {
+    const w = cam2d.screenToWorld(sx, sy);
+    hit = Object.values(world.buildings).find(
+      (b) => w.x >= b.footprint.x && w.x < b.footprint.x + b.footprint.w && w.y >= b.footprint.y && w.y < b.footprint.y + b.footprint.h,
+    );
+  }
   if (hit && pickBuilding) addTarget(hit.id);
-  else if (hit) openBuilding(hit.id);
+  else if (hit && mode3d && hit.id === view3d?.cutId) return;
+  else if (hit && !(mode3d && hit.type === 'park')) openBuilding(hit.id);
+  else if (!hit && mode3d) closeBuilding();
 }
 
 // --- Map input: drag to pan, wheel to zoom, click to select. ---
 let dragStart: { x: number; y: number } | null = null;
 let last: { x: number; y: number } | null = null;
 let dragged = false;
+/** In 3D, dragging with the right button (or Shift held) turns the camera. */
+let rotating = false;
+/** Whether the last right-button press turned the camera (then it is not a "cancel" click). */
+let rightDragged = false;
 
 canvas.addEventListener('pointerdown', (e) => {
-  if (e.button === 2) return;
+  if (e.button === 2 && !mode3d) return;
   canvas.setPointerCapture(e.pointerId);
   dragStart = last = { x: e.clientX, y: e.clientY };
   dragged = false;
+  rotating = mode3d && (e.button === 2 || e.button === 1 || e.shiftKey);
+  if (e.button === 2) rightDragged = false;
   canvas.classList.add('dragging');
 });
 
@@ -476,7 +558,10 @@ canvas.addEventListener('pointermove', (e) => {
   if (!last || !dragStart) return;
   const cur = { x: e.clientX, y: e.clientY };
   if (Math.hypot(cur.x - dragStart.x, cur.y - dragStart.y) > 6) dragged = true;
-  if (dragged) {
+  if (dragged && rotating && view3d) {
+    view3d.cam.rotateBy(-(cur.x - last.x) * 0.008, (cur.y - last.y) * 0.006);
+    rightDragged = true;
+  } else if (dragged) {
     cam.panBy(cur.x - last.x, cur.y - last.y);
     cameraLocked = false;
     panTarget = null;
@@ -487,13 +572,17 @@ canvas.addEventListener('pointermove', (e) => {
 
 canvas.addEventListener('pointerup', (e) => {
   if (!dragStart) return;
-  const wasClick = !dragged;
+  const wasClick = !dragged && !rotating;
   dragStart = last = null;
+  rotating = false;
   canvas.classList.remove('dragging');
-  if (wasClick) handleMapClick(e.clientX, e.clientY);
+  if (wasClick && e.button === 0) handleMapClick(e.clientX, e.clientY);
+  else if (mode3d && e.button === 2 && !rightDragged && targeting) cancelTargeting();
 });
 
 addEventListener('contextmenu', (e) => {
+  // In 3D the right button turns the camera; a right click without turning cancels on release instead.
+  if (mode3d && e.target === canvas) return e.preventDefault();
   if (targeting) {
     e.preventDefault();
     cancelTargeting();
@@ -544,6 +633,11 @@ addEventListener('keydown', (e) => {
       break;
     }
     case 'f': cam.fit(world.map.width, world.map.height); break;
+    case 't': void setMode3d(!mode3d); break;
+    case 'q': if (!view3d || !mode3d) return; view3d.cam.rotateBy(Math.PI / 8, 0); break;
+    case 'e': if (!view3d || !mode3d) return; view3d.cam.rotateBy(-Math.PI / 8, 0); break;
+    case 'PageUp': case ']': if (!view3d?.cutId || !mode3d) return; view3d.floorBy(1); break;
+    case 'PageDown': case '[': if (!view3d?.cutId || !mode3d) return; view3d.floorBy(-1); break;
     case 'c': chronicle.toggle(); break;
     case 'v': toggleDirector(); break;
     case 'n': newCity(Math.floor(Math.random() * 1e6)); break;
@@ -551,8 +645,7 @@ addEventListener('keydown', (e) => {
       if (targeting) cancelTargeting();
       else {
         unfollow();
-        panel.close();
-        fitView();
+        closeBuilding();
       }
       break;
     default: return;
@@ -564,7 +657,10 @@ addEventListener('keydown', (e) => {
 addEventListener('resize', resize);
 resize();
 newCity(seed);
-hint.textContent = '拖曳平移 · 滾輪縮放 · 點大樓看剖面 · 點居民跟隨 · 空白鍵暫停 · 1/2/3 速度 · 4–8 法術 · C 大事記 · V 導演 · Esc 取消';
+const HINT_2D = '拖曳平移 · 滾輪縮放 · 點大樓看剖面 · 點居民跟隨 · 空白鍵暫停 · 1/2/3 速度 · 4–8 法術 · C 大事記 · V 導演 · T 3D · Esc 取消';
+const HINT_3D = '拖曳平移 · 右鍵拖曳旋轉（或 Q/E） · 滾輪縮放 · 點大樓放下牆壁 · [ ] 換樓層 · 點居民跟隨 · T 平面地圖 · Esc 取消';
+hint.textContent = HINT_2D;
+if ((params.get('view') ?? localStorage.getItem('godevil.view')) === '3d') void setMode3d(true);
 
 /** Keep the camera and the cutaway on whoever we are following. */
 function trackFollowed(): void {
@@ -581,7 +677,15 @@ function trackFollowed(): void {
   const loc = r.location;
   const inside = loc.kind === 'building' && world.buildings[loc.buildingId].type !== 'park';
 
-  if (inside) {
+  if (inside && mode3d && view3d) {
+    const b = world.buildings[loc.buildingId];
+    if (view3d.cutId !== b.id) {
+      view3d.open(world, b.id, loc.floor);
+      sectionFromFollow = true;
+    } else if (view3d.cutLevel !== loc.floor) {
+      view3d.showFloor(loc.floor);
+    }
+  } else if (inside) {
     const b = world.buildings[loc.buildingId];
     if (panel.buildingId !== b.id) {
       panel.open(b);
@@ -590,9 +694,8 @@ function trackFollowed(): void {
     }
     panel.reveal(b, loc.floor);
   } else if (sectionFromFollow) {
-    panel.close();
+    closeBuilding();
     sectionFromFollow = false;
-    fitView();
   }
 
   if (cameraLocked) {
@@ -643,15 +746,21 @@ function frame(nowMs: number): void {
 
   if (!picker.isOpen) updateDirector(nowMs);
   trackFollowed();
-  marks = drawMap(ctx, world, cam, {
-    alpha: tickProgress,
-    selectedId: followId,
-    highlightBuildingId: panel.buildingId,
-    targetIds: targeting?.picked ?? [],
-    fx,
-    now,
-  });
-  panel.draw(world, followId, fx, targeting?.picked ?? []);
+  if (mode3d && view3d) {
+    marks = view3d.render(world, ctx, { alpha: tickProgress, selectedId: followId, targetIds: targeting?.picked ?? [], fx, now });
+    floorBar.update(world, view3d.cutId, view3d.cutLevel);
+  } else {
+    marks = drawMap(ctx, world, cam2d, {
+      alpha: tickProgress,
+      selectedId: followId,
+      highlightBuildingId: panel.buildingId,
+      targetIds: targeting?.picked ?? [],
+      fx,
+      now,
+    });
+    panel.draw(world, followId, fx, targeting?.picked ?? []);
+    floorBar.update(world, null, 0);
+  }
   hud.update(world, speed);
   spellBar.update(world, targeting?.spellId ?? null);
   announceEvents(nowMs);
@@ -673,7 +782,9 @@ if (import.meta.env.DEV) {
     city: {
       get world() { return world; },
       get marks() { return marks; },
-      cam,
+      get cam() { return cam; },
+      get view3d() { return view3d; },
+      setMode3d,
       skip(minutes: number) { for (let i = 0; i < minutes; i++) step(world); },
       follow,
       openBuilding,

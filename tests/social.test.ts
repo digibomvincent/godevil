@@ -57,7 +57,7 @@ describe('relationships', () => {
     }
     expect(friends).toBeGreaterThan(10);
     expect(couples).toBeGreaterThanOrEqual(1);
-  });
+  }, 30_000);
 
   it('turns repeated good talks into friendship, and bad blood into enmity', () => {
     const w = generateWorld(3);

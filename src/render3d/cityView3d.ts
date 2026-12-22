@@ -6,9 +6,9 @@
  * Coordinates: tile (x, y) on the map is world (x, ·, y); one floor is FLOOR_H high.
  */
 import * as THREE from 'three';
-import { skyAt } from '../render/cutaway/exterior';
+import { MATERIAL, skyAt } from '../render/cutaway/exterior';
 import { Effects, SIDE_COLOR, TextStack, drawAura, drawBurst, drawFloatText, drawWave } from '../render/fx';
-import { apparitionAlpha, drawApparition, drawRain, hazardTag } from '../render/hazards';
+import { apparitionAlpha, hazardTag } from '../render/hazards';
 import type { ResidentMark } from '../render/mapView';
 import { mapPosition } from '../render/positions';
 import { ACTION_ICON, MOMENT_ICON, SEASON_GROUND, darkness, hash } from '../render/style';
@@ -19,6 +19,9 @@ import type { Building, Floor, Location, Resident, Room, World } from '../sim/wo
 import { type RoomFurniture, type RoomRect, type Spot, furnishRoom } from './interior';
 import { FIGURE_H, Figure, type Pose } from './people';
 import { ATLAS, facadeTextures, groundTexture } from './textures';
+import { ApparitionView } from './apparition';
+import { Street } from './street';
+import { Weather } from './weather';
 
 export const FLOOR_H = 0.7;
 const SLAB = 0.06;
@@ -34,6 +37,8 @@ export interface View3DOptions {
   targetIds: string[];
   fx: Effects;
   now: number;
+  /** Whether the clock is running (cars and weather stand still while paused). */
+  running: boolean;
 }
 
 /** An orbiting camera with the same pan/zoom/fit interface as the 2D map camera (x, y in tiles). */
@@ -247,6 +252,9 @@ function layoutRooms(f: Floor, w: number, d: number): RoomRect[] {
 
 /** Actions done sitting down when there is a seat for it. */
 const SITTING = new Set(['work', 'eat', 'relax', 'socialize', 'heal']);
+/** Rooms where work means a desk and a keyboard, or a stove. */
+const DESKS = new Set(['office', 'staffroom', 'meeting']);
+const COOKING = new Set(['kitchen', 'pantry']);
 
 export class CityView3D {
   readonly renderer: THREE.WebGLRenderer;
@@ -270,7 +278,12 @@ export class CityView3D {
   private figureGroup = new THREE.Group();
   private fireGroup = new THREE.Group();
   private foliage = new THREE.MeshLambertMaterial({ color: '#2f6f30' });
-  private lampHeads = new THREE.MeshLambertMaterial({ color: '#fff2c0', emissive: new THREE.Color('#ffd98a'), emissiveIntensity: 0 });
+  private street = new Street();
+  private weather = new Weather();
+  private apparitionViews = new Map<string, ApparitionView>();
+  private lastNow = 0;
+  /** The building under the pointer. */
+  hoverId: string | null = null;
   private rings: THREE.Mesh[] = [];
   private raycaster = new THREE.Raycaster();
   private facades = new Map<string, ReturnType<typeof facadeTextures>>();
@@ -302,7 +315,7 @@ export class CityView3D {
     s.far = 200;
     this.sun.shadow.bias = -0.0005;
     this.sun.shadow.normalBias = 0.02;
-    this.scene.add(this.sun, this.sun.target, this.hemi, this.cityGroup, this.figureGroup, this.fireGroup);
+    this.scene.add(this.sun, this.sun.target, this.hemi, this.cityGroup, this.figureGroup, this.fireGroup, this.street.group, this.weather.group);
     for (let i = 0; i < 6; i++) {
       const l = new THREE.PointLight(0xffd9a0, 0, 4, 1.5);
       this.roomLights.push(l);
@@ -361,7 +374,9 @@ export class CityView3D {
       if (b.type === 'park') this.buildPark(b);
       else this.buildBuilding(b);
     }
-    this.buildStreetLamps(world);
+    this.street.build(world);
+    for (const a of this.apparitionViews.values()) this.scene.remove(a.group);
+    this.apparitionViews.clear();
     this.buildLotTrees(world);
   }
 
@@ -537,21 +552,6 @@ export class CityView3D {
     this.cityGroup.add(g);
   }
 
-  private buildStreetLamps(world: World): void {
-    const { width, height, tiles } = world.map;
-    const pole = mat('#3b3f46');
-    const head = new THREE.SphereGeometry(0.09, 8, 6);
-    for (let y = 0; y < height; y += 4) {
-      for (let x = 0; x < width; x += 4) {
-        if (tiles[y * width + x] !== 'sidewalk') continue;
-        box(this.cityGroup, x + 0.15, 0, y + 0.15, 0.05, 0.9, 0.05, pole);
-        const lamp = new THREE.Mesh(head, this.lampHeads);
-        lamp.position.set(x + 0.15, 0.95, y + 0.15);
-        this.cityGroup.add(lamp);
-      }
-    }
-  }
-
   /** Furnished rooms for one floor, made on first use. */
   private interior(view: BuildingView, index: number): Interior {
     let inside = view.interiors.get(index);
@@ -567,7 +567,7 @@ export class CityView3D {
     if (!open) {
       box(group, w / 2, 0, d / 2, w, SLAB, d, mat('#6d655c'));
       // Outer walls: the full height is restored on the far sides each frame.
-      const wallMat = new THREE.MeshLambertMaterial({ color: SHELL[b.type] });
+      const wallMat = new THREE.MeshLambertMaterial({ color: MATERIAL[b.type].wall });
       const full = FLOOR_H - 0.02;
       const mk = (cx: number, cz: number, ww: number, dd: number, nx: number, nz: number) => {
         const m = box(group, cx, 0, cz, ww, 1, dd, wallMat);
@@ -694,11 +694,20 @@ export class CityView3D {
     this.foliage.color.set(SEASON_GROUND[season].tree);
     const storm = typhoonNow(world);
     this.updateSky(hour, storm);
-    this.updateLights(world, hour, dark, storm);
     this.cam.apply();
+    this.updateLights(world, hour, dark, storm);
     this.updateBuildings(world, dark);
     this.updatePeople(world, opts);
     this.updateFires(world, opts.now);
+    const dt = opts.running ? Math.min(0.25, Math.max(0, opts.now - this.lastNow)) : 0;
+    this.lastNow = opts.now;
+    this.street.update(dt, hour, dark);
+    // Snow on some winter days (the same days every time for a given city).
+    const day = Math.floor(world.time / 1440);
+    const snowing = season === 'winter' && hash(world.seed, day, 'snow') % 2 === 0;
+    const radius = Math.min(40, Math.max(8, this.cam.dist * 0.7));
+    this.weather.update(storm, snowing, this.cam.x, this.cam.lift, this.cam.y, radius, dt);
+    this.updateApparitions(world, opts);
     this.renderer.render(this.scene, this.camera);
     return this.drawOverlay(ctx, world, opts, dark, storm);
   }
@@ -733,14 +742,23 @@ export class CityView3D {
     const r = 60;
     if (up) this.sun.position.set(cx + Math.cos(ang) * r, elev * r, cz + 25);
     else this.sun.position.set(cx - 20, 50, cz - 30);
-    this.sun.target.position.set(cx, 0, cz);
+    // Shadows cover what the camera looks at, sharper when zoomed in.
+    const half = Math.min(40, Math.max(10, this.cam.dist * 0.9));
+    const sc = this.sun.shadow.camera;
+    if (sc.right !== half) {
+      sc.left = sc.bottom = -half;
+      sc.right = sc.top = half;
+      sc.updateProjectionMatrix();
+    }
+    const dir = this.sun.position.clone().sub(new THREE.Vector3(cx, 0, cz)).normalize();
+    this.sun.target.position.set(this.cam.x, this.cam.lift, this.cam.y);
+    this.sun.position.copy(this.sun.target.position).addScaledVector(dir, 60);
     const warm = up ? Math.max(0, 1 - Math.sin(ang) * 1.6) : 0;
     this.sun.color.set(up ? new THREE.Color('#fff6e6').lerp(new THREE.Color('#ffb070'), warm) : new THREE.Color('#8fa6ff'));
     const sunI = up ? 2.4 * (1 - dark * 0.7) : 0.35;
     this.sun.intensity = storm ? sunI * 0.3 : sunI;
     this.hemi.intensity = (storm ? 0.7 : 1.1) * (1 - dark * 0.6) + 0.15;
     this.hemi.color.set(dark > 0.5 ? '#6f7fb0' : '#cfe6ff');
-    this.lampHeads.emissiveIntensity = dark * 2;
   }
 
   private updateBuildings(world: World, dark: number): void {
@@ -749,6 +767,7 @@ export class CityView3D {
     for (const v of this.buildings.values()) {
       const out = !!incidentAt(world, v.b.id, 'blackout') && v.b.type !== 'hospital';
       v.mat.emissiveIntensity = out ? 0 : dark * 1.1;
+      v.mat.color.setScalar(v.b.id === this.hoverId && v.b.id !== this.cutId ? 1.25 : 1);
       const cut = v.b.id === this.cutId ? this.cutIndex() : -1;
       v.shells.forEach((s, i) => (s.visible = cut < 0 || i < cut || (v.open.has(i) && i < cut)));
       v.roof.visible = cut < 0;
@@ -800,14 +819,18 @@ export class CityView3D {
         const started = !!a && a.startedAt >= 0;
         let spot: Spot | undefined;
         let pose: Pose = 'stand';
-        if (started && a!.type === 'sleep' && free.beds.length) {
+        const type = started ? a!.type : null;
+        if (type === 'sleep' && free.beds.length) {
           spot = free.beds.shift();
           pose = 'lie';
-        } else if (started && SITTING.has(a!.type) && free.seats.length) {
+        } else if (type && SITTING.has(type) && free.seats.length && !COOKING.has(room.room.purpose)) {
           spot = free.seats.shift();
-          pose = 'sit';
+          pose = type === 'work' && DESKS.has(room.room.purpose) ? 'type' : type === 'eat' ? 'eat' : 'sit';
         } else if (free.stands.length) {
           spot = free.stands.shift();
+          pose = type === 'work' && COOKING.has(room.room.purpose) ? 'cook' : type === 'exercise' ? 'exercise' : type === 'socialize' ? 'talk' : 'stand';
+        } else if (type === 'exercise') {
+          pose = 'exercise';
         }
         if (!spot) {
           const h = hash(r.id, room.room.id);
@@ -960,6 +983,37 @@ export class CityView3D {
     }
   }
 
+  /** Keep a light (or shadow) column for each apparition that is still showing. */
+  private updateApparitions(world: World, opts: View3DOptions): void {
+    const live = new Set<string>();
+    for (const a of world.apparitions) {
+      const alpha = apparitionAlpha(a, world.time, opts.alpha);
+      if (alpha <= 0) continue;
+      live.add(a.id);
+      let v = this.apparitionViews.get(a.id);
+      if (!v) {
+        v = new ApparitionView(a.side, a.rank);
+        this.apparitionViews.set(a.id, v);
+        this.scene.add(v.group);
+      }
+      const shown = this.visible.find((p) => p.r.id === a.residentId);
+      const at = shown ? shown.pos.clone().add(new THREE.Vector3(0.6, 0, 0.6)) : this.pointOf(world, a.where);
+      v.group.position.copy(at);
+      v.update(alpha, opts.now);
+    }
+    for (const [id, v] of this.apparitionViews) {
+      if (live.has(id)) continue;
+      this.scene.remove(v.group);
+      this.apparitionViews.delete(id);
+    }
+  }
+
+  /** Track the building under the pointer (it brightens and shows its name). */
+  hover(sx: number | null, sy = 0): string | null {
+    this.hoverId = sx === null ? null : this.buildingAt(sx, sy);
+    return this.hoverId;
+  }
+
   // --- 2D overlay: icons, names, spell effects ---
 
   private project(p: THREE.Vector3): { x: number; y: number; ok: boolean; scale: number } {
@@ -1013,6 +1067,19 @@ export class CityView3D {
         ctx.fillText(text, p.x, p.y);
       }
     }
+    // The hovered building's name and how many are inside; shop signs when close.
+    for (const v of this.buildings.values()) {
+      const { x, y, w: bw, h: bh } = v.b.footprint;
+      if (v.b.id === this.hoverId && v.b.id !== this.cutId) {
+        const p = this.project(new THREE.Vector3(x + bw / 2, v.height + 0.4, y + bh / 2));
+        const n = Object.values(world.residents).filter((r) => r.location.kind === 'building' && r.location.buildingId === v.b.id).length;
+        if (p.ok) hazardTag(ctx, `${v.b.name}　${n} 人`, p.x, p.y - 18, 'rgba(20,28,44,0.88)', 13);
+      } else if (v.b.type !== 'apartment' && v.b.type !== 'office') {
+        const e = v.b.entrance;
+        const p = this.project(new THREE.Vector3(e.x + 0.5, FLOOR_H + 0.15, e.y + 0.5));
+        if (p.ok && p.scale > 32) hazardTag(ctx, v.b.name, p.x, p.y, 'rgba(40,30,20,0.78)', 11);
+      }
+    }
     // Incident tags over buildings.
     for (const v of this.buildings.values()) {
       const { x, y, w: bw, h: bh } = v.b.footprint;
@@ -1042,17 +1109,6 @@ export class CityView3D {
       }
       if (r.id === opts.selectedId) hazardTag(ctx, r.name, head.x, head.y - 22, 'rgba(20,28,44,0.85)', 12);
     }
-    // The player, showing themselves.
-    for (const a of world.apparitions) {
-      const alpha = apparitionAlpha(a, world.time, opts.alpha);
-      if (alpha <= 0) continue;
-      const shown = this.visible.find((v) => v.r.id === a.residentId);
-      const foot = shown ? shown.pos.clone().add(new THREE.Vector3(0.5, 0, 0.5)) : this.pointOf(world, a.where);
-      const p = this.project(foot);
-      if (!p.ok) continue;
-      const size = Math.max(30, p.scale * 1.1);
-      drawApparition(ctx, a.side, a.rank, p.x, p.y, size, t, alpha);
-    }
     // Spell feedback.
     const stack = new TextStack();
     for (const f of opts.fx.list) {
@@ -1067,8 +1123,8 @@ export class CityView3D {
       if (f.kind === 'burst') drawBurst(ctx, at.x, at.y, f.side, p, 1.2);
       else if (f.text) drawFloatText(ctx, at.x, stack.place(at.x, at.y), f.text, f.side, p);
     }
-    if (storm) drawRain(ctx, 0, 0, w, h, t);
     void dark;
+    void storm;
     return marks;
   }
 }

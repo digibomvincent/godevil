@@ -275,6 +275,8 @@ function startGame(side: Side): void {
 }
 
 function follow(id: string): void {
+  // In 3D, starting to follow someone zooms in close enough to see them.
+  if (mode3d && view3d && followId !== id && view3d.cam.dist > 18) view3d.cam.glide(view3d.cam.lift, 16);
   followId = id;
   cameraLocked = true;
   panTarget = null;
@@ -555,7 +557,15 @@ canvas.addEventListener('pointerdown', (e) => {
 });
 
 canvas.addEventListener('pointermove', (e) => {
-  if (!last || !dragStart) return;
+  if (!last || !dragStart) {
+    if (mode3d && view3d) {
+      // Hovering: buildings light up, people and buildings get a pointer.
+      const overPerson = marks.some((m) => Math.hypot(m.x - e.clientX, m.y - e.clientY) <= Math.max(10, m.r + 5));
+      const overBuilding = view3d.hover(e.clientX, e.clientY);
+      canvas.classList.toggle('hovering', !!(overPerson || overBuilding));
+    }
+    return;
+  }
   const cur = { x: e.clientX, y: e.clientY };
   if (Math.hypot(cur.x - dragStart.x, cur.y - dragStart.y) > 6) dragged = true;
   if (dragged && rotating && view3d) {
@@ -569,6 +579,8 @@ canvas.addEventListener('pointermove', (e) => {
   }
   last = cur;
 });
+
+canvas.addEventListener('pointerleave', () => view3d?.hover(null));
 
 canvas.addEventListener('pointerup', (e) => {
   if (!dragStart) return;
@@ -660,7 +672,8 @@ newCity(seed);
 const HINT_2D = '拖曳平移 · 滾輪縮放 · 點大樓看剖面 · 點居民跟隨 · 空白鍵暫停 · 1/2/3 速度 · 4–8 法術 · C 大事記 · V 導演 · T 3D · Esc 取消';
 const HINT_3D = '拖曳平移 · 右鍵拖曳旋轉（或 Q/E） · 滾輪縮放 · 點大樓放下牆壁 · [ ] 換樓層 · 點居民跟隨 · T 平面地圖 · Esc 取消';
 hint.textContent = HINT_2D;
-if ((params.get('view') ?? localStorage.getItem('godevil.view')) === '3d') void setMode3d(true);
+// 3D is the main view; the flat map is there for slow machines and for those who prefer it.
+if ((params.get('view') ?? localStorage.getItem('godevil.view') ?? '3d') === '3d') void setMode3d(true);
 
 /** Keep the camera and the cutaway on whoever we are following. */
 function trackFollowed(): void {
@@ -747,7 +760,7 @@ function frame(nowMs: number): void {
   if (!picker.isOpen) updateDirector(nowMs);
   trackFollowed();
   if (mode3d && view3d) {
-    marks = view3d.render(world, ctx, { alpha: tickProgress, selectedId: followId, targetIds: targeting?.picked ?? [], fx, now });
+    marks = view3d.render(world, ctx, { alpha: tickProgress, selectedId: followId, targetIds: targeting?.picked ?? [], fx, now, running: speed > 0 });
     floorBar.update(world, view3d.cutId, view3d.cutLevel);
   } else {
     marks = drawMap(ctx, world, cam2d, {

@@ -4,7 +4,10 @@ import { lookOf, sizeOf } from '../render/cutaway/figure';
 import type { Resident } from '../sim/world';
 import { INTERIOR_SCALE } from './interior';
 
-export type Pose = 'stand' | 'walk' | 'sit' | 'lie';
+/** Base poses plus activities: typing and eating sit, cooking, exercising and talking stand. */
+export type Pose = 'stand' | 'walk' | 'sit' | 'lie' | 'type' | 'eat' | 'cook' | 'exercise' | 'talk';
+
+const SEATED = new Set<Pose>(['sit', 'type', 'eat']);
 
 /** Height of an adult figure in world units (a floor is 0.7). */
 export const FIGURE_H = 0.42 * INTERIOR_SCALE;
@@ -106,11 +109,44 @@ export class Figure {
     this.arms[0].rotation.z = this.arms[1].rotation.z = 0;
     if (pose === 'walk') b.position.y = Math.abs(Math.sin(t * 9 + this.phase)) * 0.012;
     if (pose === 'stand') b.position.y = Math.sin(t * 2 + this.phase) * 0.003;
-    if (pose === 'sit') {
-      // Thighs forward, a little lower: sitting on a seat about 0.1 high.
+    const ph = t + this.phase;
+    if (SEATED.has(pose)) {
+      // Thighs forward, hips on the seat.
       this.legs[0].rotation.x = this.legs[1].rotation.x = -Math.PI / 2;
       this.arms[0].rotation.x = this.arms[1].rotation.x = -0.6;
       b.position.y = -0.165 * b.scale.y;
+    }
+    if (pose === 'type') {
+      // Hands on the keyboard, tapping.
+      this.arms[0].rotation.x = -1.15 + Math.sin(ph * 16) * 0.08;
+      this.arms[1].rotation.x = -1.15 + Math.sin(ph * 16 + 1.7) * 0.08;
+    }
+    if (pose === 'eat') {
+      // Fork to mouth now and then.
+      this.arms[0].rotation.x = -0.9;
+      this.arms[1].rotation.x = -0.9 - Math.max(0, Math.sin(ph * 2.2)) * 1.3;
+    }
+    if (pose === 'cook') {
+      // Stirring the pot.
+      this.arms[0].rotation.x = -1.0;
+      this.arms[1].rotation.x = -1.1 + Math.sin(ph * 6) * 0.15;
+      this.arms[1].rotation.z = Math.cos(ph * 6) * 0.15;
+    }
+    if (pose === 'exercise') {
+      // Jumping jacks.
+      const k = (Math.sin(ph * 7) + 1) / 2;
+      this.arms[0].rotation.z = -k * 2.6;
+      this.arms[1].rotation.z = k * 2.6;
+      this.legs[0].rotation.z = -k * 0.35;
+      this.legs[1].rotation.z = k * 0.35;
+      b.position.y = k * 0.05;
+    } else {
+      this.legs[0].rotation.z = this.legs[1].rotation.z = 0;
+    }
+    if (pose === 'talk') {
+      // Gesturing with one hand.
+      this.arms[1].rotation.x = -0.5 - Math.max(0, Math.sin(ph * 3)) * 0.6;
+      this.arms[1].rotation.z = 0.2;
     }
     if (pose === 'lie') {
       b.rotation.x = -Math.PI / 2;

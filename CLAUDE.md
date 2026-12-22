@@ -24,6 +24,6 @@
 - `render/avatar.ts`：神魔造型（依等級變化），用在頂欄、成就面板與顯靈（`World.apparitions`，畫在 `render/hazards.ts` 的 `drawApparition`）
 - `ui/director.ts`：導演模式的選鏡邏輯（不碰 DOM，有測試）；`ui/chronicle.ts`：大事記面板
 - `render/fx.ts`：施法的視覺回饋（爆光、飄字、全城波紋、光環），不進 World
-- `render3d/`：3D 模式（Three.js，按 T 切換，動態載入）。`cityView3d.ts` 建城市場景、`OrbitCamera`（和 2D `Camera` 同樣的 x/y/panBy/zoomAt/fit 介面）、放下牆壁（`open`/`close`/`floorBy`），每幀 `render` 畫 3D 後在 2D canvas 疊圖示與法術效果並回傳點選用的 `ResidentMark`；`interior.ts` 房間家具與座位/床位；`people.ts` 人物姿勢；`textures.ts` 程式畫的材質。`ui/floorBar.ts` 是換樓層的小面板
+- `render3d/`：3D 主畫面（Three.js，動態載入；按 T 切到平面，選擇存在 localStorage `godevil.view`）。`cityView3d.ts` 建城市場景、`OrbitCamera`（和 2D `Camera` 同樣的 x/y/panBy/zoomAt/fit 介面）、放下牆壁（`open`/`close`/`floorBy`），每幀 `render` 畫 3D 後在 2D canvas 疊圖示與法術效果並回傳點選用的 `ResidentMark`；`interior.ts` 房間家具與座位/床位；`people.ts` 人物姿勢；`textures.ts` 程式畫的材質；`street.ts` 路燈與車流；`weather.ts` 雨雪粒子；`apparition.ts` 顯靈光柱。`ui/floorBar.ts` 是換樓層的小面板
 - `render/`：只讀 World 畫圖；`ui/`：DOM 面板；`main.ts`：遊戲迴圈與輸入
 - 開發模式下瀏覽器 console 有 `city`（`city.world`、`city.skip(分鐘)`、`city.follow(id)`、`city.cast(法術id, [居民id])`、`city.startSpell(id)` + `city.addTarget(id)` 模擬點選、`city.director`、`city.goToEvent(e)`、`city.incident('fire'|'blackout'|'typhoon'|'market', [建築id])`、`city.load(world)`）；成就進度在 localStorage 的 `godevil.profile`，改它再重新整理可以快速測高等級，方便快轉測試

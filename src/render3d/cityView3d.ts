@@ -19,6 +19,7 @@ import type { Building, Floor, Location, Resident, Room, World } from '../sim/wo
 import { type RoomFurniture, type RoomRect, type Spot, furnishRoom } from './interior';
 import { FIGURE_H, Figure, type Pose } from './people';
 import { ModelFigure, type PeopleKit, loadPeople } from './models';
+import { expressionOf } from './expression';
 import { ATLAS, facadeTextures, groundTexture } from './textures';
 import { ApparitionView } from './apparition';
 import { Street } from './street';
@@ -921,7 +922,10 @@ export class CityView3D {
       fig.group.position.copy(pos);
       fig.group.rotation.y = rot;
       fig.setPose(pose, t);
-      if (fig instanceof ModelFigure) fig.update(animDt, true);
+      if (fig instanceof ModelFigure) {
+        fig.setFace(expressionOf(r, world.time), opts.now, pose === 'talk' || m === 'chat');
+        fig.update(animDt, true);
+      }
       this.lastPos.set(r.id, { x: pos.x, z: pos.z, rot });
       this.visible.push({ r, pos, indoors: isIndoors });
     }

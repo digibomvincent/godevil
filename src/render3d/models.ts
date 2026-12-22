@@ -11,6 +11,8 @@ import { lookOf, sizeOf } from '../render/cutaway/figure';
 import { hash } from '../render/style';
 import type { Resident } from '../sim/world';
 import { FIGURE_H, type Pose } from './people';
+import type { Expression } from './expression';
+import { EYES_W, EYES_Y, EYES_Z, FACE_Y, FACE_Z, faceGeometry, faceMaterial } from './faces';
 
 /** Outfits by job; each comes as a male and a female model where the pack has both. */
 const OUTFITS: Record<string, string[]> = {
@@ -123,6 +125,10 @@ export class ModelFigure {
   private current: THREE.AnimationAction | null = null;
   private pose: Pose | null = null;
   private size: number;
+  /** The face sticker on the head (null if the model has no head bone). */
+  private face: THREE.Mesh | null = null;
+  private faceKey = '';
+  private blinkPhase: number;
   /** Whether the figure was drawn last frame (a seated person seen for the first time is already seated). */
   private shown = false;
 
@@ -130,6 +136,8 @@ export class ModelFigure {
     const gltf = kit.models.get(modelFor(r))!;
     const model = cloneSkinned(gltf.scene);
     this.size = sizeOf(r);
+    this.blinkPhase = (hash(r.id, 'blink') % 1000) / 1000;
+    this.face = attachFace(model);
     model.scale.setScalar((FIGURE_H / MODEL_H) * this.size);
     const name = modelFor(r);
     const recoloured = new Map<THREE.Material, THREE.Material>();
@@ -145,6 +153,9 @@ export class ModelFigure {
           }
           return c;
         };
+        if (mesh === this.face) return;
+        // The drawn face replaces the model's own eyes.
+        if (!Array.isArray(mesh.material) && mesh.material.name === 'Face' && this.face) mesh.visible = false;
         mesh.material = Array.isArray(mesh.material) ? mesh.material.map(swap) : swap(mesh.material);
         o.castShadow = true;
         // Skinned bounds don't follow the animation; never cull a person by them.
@@ -189,9 +200,60 @@ export class ModelFigure {
     }
   }
 
+  /** Show an expression; `now` (seconds) drives blinking and a talking mouth. */
+  setFace(expr: Expression, now: number, talking: boolean): void {
+    if (!this.face) return;
+    const blink = (now / 3.7 + this.blinkPhase) % 1 < 0.04;
+    const open = talking && Math.floor(now * 6 + this.blinkPhase * 7) % 2 === 0;
+    const key = `${expr}|${blink}|${open}`;
+    if (key === this.faceKey) return;
+    this.faceKey = key;
+    this.face.material = faceMaterial({ expr, blink, open });
+  }
+
   /** Advance the animation by `dt` seconds. */
   update(dt: number, visible: boolean): void {
     if (visible) this.mixer.update(dt);
     this.shown = visible;
   }
+}
+
+/**
+ * Stick a face plane on the head bone, over the model's own eyes (which it replaces). The
+ * compressed meshes are stored in a normalised space, so the eyes' box is the anchor: the
+ * sticker goes where the head's flat front is relative to them, mapped through the skin's bind
+ * matrices (a skinned vertex lands at boneWorld · boneInverse · bindMatrix · v).
+ */
+function attachFace(model: THREE.Object3D): THREE.Mesh | null {
+  let eyes: THREE.SkinnedMesh | null = null;
+  model.traverse((o) => {
+    const m = o as THREE.SkinnedMesh;
+    if (m.isSkinnedMesh && !Array.isArray(m.material) && m.material.name === 'Face') eyes = m;
+  });
+  if (!eyes) return null;
+  const mesh = eyes as THREE.SkinnedMesh;
+  const i = mesh.skeleton.bones.findIndex((b) => b.name === 'Head');
+  if (i < 0) return null;
+  const bone = mesh.skeleton.bones[i];
+  mesh.geometry.computeBoundingBox();
+  const box = mesh.geometry.boundingBox!;
+  // Model units per stored unit, from the eyes' width.
+  const s = EYES_W / (box.max.x - box.min.x);
+  const m = new THREE.Matrix4()
+    .copy(mesh.skeleton.boneInverses[i])
+    .multiply(mesh.bindMatrix)
+    .multiply(
+      new THREE.Matrix4().makeTranslation(
+        (box.min.x + box.max.x) / 2,
+        (box.min.y + box.max.y) / 2 + (FACE_Y - EYES_Y) / s,
+        box.max.z + (FACE_Z - EYES_Z) / s,
+      ),
+    )
+    .multiply(new THREE.Matrix4().makeScale(1 / s, 1 / s, 1 / s));
+  const face = new THREE.Mesh(faceGeometry);
+  m.decompose(face.position, face.quaternion, face.scale);
+  face.frustumCulled = false;
+  face.renderOrder = 1;
+  bone.add(face);
+  return face;
 }
